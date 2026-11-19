@@ -253,11 +253,14 @@
     <Compile Include="LoadArchive\ShipperReport.Designer.cs">
       <DependentUpon>ShipperReport.cs</DependentUpon>
     </Compile>
+    <Compile Include="OperationStateArchive.cs" />
     <Compile Include="Pocos\LoadDetail.cs" />
+    <Compile Include="Pocos\OperationState.cs" />
     <Compile Include="Pocos\StatusChangeQueue.cs" />
     <Compile Include="Pocos\LoadHeader.cs" />
     <Compile Include="Pocos\StatusChange.cs" />
     <Compile Include="Repositories\BroadcastQueueRepository.cs" />
+    <Compile Include="Repositories\OperationStateRepository.cs" />
     <Compile Include="Repositories\StatusChangeQueueRepository.cs" />
     <Compile Include="LoadLabelFormatter.cs" />
     <Compile Include="ShippingLabelFormatter.cs" />

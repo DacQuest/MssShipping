@@ -21,16 +21,16 @@ namespace Mss.Views
 
         public string PalletID { get; private set; }
 
-        public QuickBinFillForm(string caption, bool mustBeRearPalletID)
+        public QuickBinFillForm(string location, bool mustBeRearPalletID)
         {
             InitializeComponent();
-            Text = caption;
+            _lblMessage.Text = $"Enter a valid Pallet ID to FILL Bin {location}.";
             MustBeRearPalletID = mustBeRearPalletID;
         }
 
         private void _TxtPalletID_TextChanged(object sender, EventArgs e)
         {
-            PalletID = txtPalletID.Text;
+            PalletID = _txtPalletID.Text;
             btnOK.Enabled = (!MustBeRearPalletID && PalletID.ValidPalletID())
                 || (MustBeRearPalletID && PalletID.ValidRearPalletID());
         }

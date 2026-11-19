@@ -1,19 +1,25 @@
-﻿using System;
-using DacQuest.DFX.Core;
+﻿using DacQuest.DFX.Core;
+using DacQuest.DFX.Core.Configuration;
 using DacQuest.DFX.Core.DataItems.Collections;
 using DacQuest.DFX.Core.Messaging;
 using DacQuest.DFX.Core.Strings;
+using DacQuest.DFX.Core.SystemEvents;
 using DacQuest.DFX.Devices;
 using DacQuest.DFX.Devices.Tags;
 using DacQuest.DFX.Operations;
 using Mss.Collections;
 using Mss.Common;
 using Mss.Data;
+using System;
+using System.Security.Cryptography;
 
 namespace Mss.Operations
 {
     public abstract class LineOperationBase : XSimpleOperation
     {
+//         private const int _defaultMoveCompletedTimerPeriodSeconds = 180;
+//         private int _moveCompletedTimerPeriodSeconds = 0;
+//         private long _moveCompletedTimerID = 0;
 
         public abstract OperationCode OperationCode { get; }
 
@@ -145,6 +151,19 @@ namespace Mss.Operations
 
         protected override void DoStart()
         {
+//             _moveCompletedTimerPeriodSeconds = _defaultMoveCompletedTimerPeriodSeconds;
+//             if (XConfiguration.TryGetAlias(
+//                     Constant.MoveCompletedTimerPeriodSecondsName,
+//                     out string periodSecondsText)
+//                 && int.TryParse(
+//                     periodSecondsText,
+//                     out int periodSeconds)
+// //                 && (periodSeconds >= 60 || periodSeconds == 0))
+//                 && (periodSeconds >= 60))
+//             {
+//                 _moveCompletedTimerPeriodSeconds = periodSeconds;
+//             }
+
             PalletID = Constant.NoPalletID;
             MoveCommand = Constant.NoMoveCommand;
             CachedMoveCommand = Constant.NoMoveCommand;
@@ -174,7 +193,13 @@ namespace Mss.Operations
             StartPlcTagCapture(
                 Constant.PalletIDRoleName,
                 _PalletID_TagValueChanged,
-                XTagDataCaptureUpdateMode.OnRefresh);
+                XTagDataCaptureUpdateMode.OnChange);
+//             StartTagDataCapture(
+//                 Constant.PlcRoleName,
+//                 Constant.MoveCommandRoleName,
+//                 _MoveCommand_TagValueChanged,
+//                 XTagDataCaptureUpdateMode.OnTimerOrChange,
+//                 _moveCompletedTimerPeriodSeconds * 1000);
             StartPlcTagCapture(
                 Constant.MoveCommandRoleName,
                 _MoveCommand_TagValueChanged,
@@ -271,6 +296,10 @@ namespace Mss.Operations
                 PalletEvent.MoveCommandSent,
                 moveCommand);
 
+//             if (moveCommand != Constant.NoMoveCommand)
+//             {
+//                 _StartMoveCompletedTimer();
+//             }
             MoveCommand = moveCommand;
             CachedMoveCommand = moveCommand;
             WritePlc(
@@ -444,6 +473,7 @@ namespace Mss.Operations
         {
             if (MoveCompleted)
             {
+//                 _StopMoveCompletedTimer();
                 if (DoMoveCompleted())
                 {
                     PalletEventTracker.Capture(
@@ -466,6 +496,67 @@ namespace Mss.Operations
             return true;
         }
 
+//         private void _StartMoveCompletedTimer()
+//         {
+//             _StopMoveCompletedTimer();
+//             if (_moveCompletedTimerPeriodSeconds > 0)
+//             {
+//                 _moveCompletedTimerID = StartTimer(
+//                     _MoveCompletedTimer_Expired,
+//                     _moveCompletedTimerPeriodSeconds * 1000, null);
+//             }
+//         }
+// 
+//         private void _StopMoveCompletedTimer()
+//         {
+//             if (_moveCompletedTimerID > 0)
+//             {
+//                 StopTimer(_moveCompletedTimerID);
+//                 _moveCompletedTimerID = 0;
+//             }
+//         }
+// 
+//         private void _MoveCompletedTimer_Expired(XTimerEventArgs e)
+//         {
+//             bool restartTimer = true;
+//             _moveCompletedTimerID = 0;
+//             try
+//             {
+//                 if (CurrentState.Name == AwaitingMoveCompletedState
+//                     && MoveCommand != Constant.NoMoveCommand)
+//                 {
+//                     XTagData tagData = ReadPlc(Constant.MoveCommandRoleName);
+//                     if (TryReadInt32(Constant.PlcRoleName,
+//                         Constant.MoveCommandRoleName,
+//                         out int moveCommand,
+//                         true))
+//                     {
+//                         if (moveCommand == Constant.NoMoveCommand)
+//                         {
+//                             restartTimer = false;
+//                             MoveCommand = moveCommand;
+//                             XSystemEvent.Publish(
+//                                 "MoveCompletedTimer",
+//                                 XSystemEventLevel.Notification,
+//                                 "MoveCompleted recovered");
+//                             RunCurrentStateHandler();
+//                         }
+//                     }
+//                 }
+//             }
+//             catch (Exception x)
+//             {
+//                 x.PublishSystemEvent("MoveCompletedTimer");
+//             }
+//             finally
+//             {
+//                 if (restartTimer)
+//                 {
+//                     _StartMoveCompletedTimer();
+//                 }
+//             }
+//         }
+
         #endregion
 
         //==================================================================================
@@ -478,17 +569,22 @@ namespace Mss.Operations
                 if (PalletID.ValidPalletID()
                     && CurrentState.Name == AwaitingPalletState)
                 {
-                    CurrentState.StateHandler();
+                    RunCurrentStateHandler();
                 }
-                else if (!PalletID.ValidPalletID())
+                else if (CurrentState.Name == AwaitingMoveCompletedState
+                    && PalletID.ValidPalletID()
+                    && CurrentPallet != null
+                    && CurrentPallet.PalletID.ValidPalletID()
+                    && PalletID != CurrentPallet.PalletID)
                 {
-                    ProcessPalletIDCleared();
+                    MoveCommand = 0;
+                    XSystemEvent.Publish(
+                        "_PalletID_TagValueChanged Event",
+                        XSystemEventLevel.Notification,
+                        $"Auto-recovered missed MoveCompleted Event at {ConfigurationItem.Name}");
+                    RunCurrentStateHandler();
                 }
             }
-        }
-
-        protected virtual void ProcessPalletIDCleared()
-        {
         }
 
         private void _MoveCommand_TagValueChanged(object sender, XTagDataEventArgs e)
@@ -499,11 +595,7 @@ namespace Mss.Operations
 //                 if (CurrentState.Name == AwaitingMoveCommandConfirmationState
 //                     || CurrentState.Name == AwaitingMoveCompletedConfirmationState
 //                     || CurrentState.Name == AwaitingMoveCompletedState)
-                if (CurrentState.Name == AwaitingMoveCompletedState
-                    && (MoveCompleted
-                        || (CurrentPallet != null
-                            && CurrentPallet.PalletID.ValidPalletID()
-                            && PalletID != CurrentPallet.PalletID)))
+                if (CurrentState.Name == AwaitingMoveCompletedState)
                 {
                     RunCurrentStateHandler();
                 }

@@ -35,6 +35,7 @@ namespace Mss.Data
         private UpperRecircBuffer _upperRecirc;
         private SlugA _slugA;
         private SlugB _slugB;
+        private SlugLetter[] _validSlugLetters = new[] { SlugLetter.A, SlugLetter.B };
 
         private SlugManager _slugManager;
 
@@ -209,7 +210,7 @@ namespace Mss.Data
             bool touch = false;
             try
             {
-                _broadcast.PurgeOldBroadcast();
+                _broadcast.PurgeOldBroadcast(ref touch);
                 foreach (BroadcastItem broadcastItem in broadcastItems)
                 {
                     _ = _broadcast.Update(broadcastItem.Csn, broadcastItem, true);
@@ -959,21 +960,22 @@ namespace Mss.Data
                         out extendedState,
                         out fault);
                 case OperationCode.AS2:
-                    return _ProcessPalletAtAssignment2(
-//                         operationCode,
-                        palletID,
-                        out palletItem,
-                        out moveCommand,
-                        out extendedState,
-                        out fault);
                 case OperationCode.AS3:
-                    return _ProcessPalletAtAssignment3(
-//                         operationCode,
+                    return _ProcessPalletAtAssignment23(
+                        operationCode,
                         palletID,
                         out palletItem,
                         out moveCommand,
                         out extendedState,
                         out fault);
+//                 case OperationCode.AS3:
+//                     return _ProcessPalletAtAssignment3(
+// //                         operationCode,
+//                         palletID,
+//                         out palletItem,
+//                         out moveCommand,
+//                         out extendedState,
+//                         out fault);
                 default:
                     palletItem = null;
                     moveCommand = Constant.NoMoveCommand;
@@ -1037,21 +1039,7 @@ namespace Mss.Data
             {
                 palletItem = fetchedPalletItem;
                 Levels availableLevel;
-                if (sendToTwentyPercentArea)
-                {
-                    if (_assignmentPit.Values.Count(p => p.PitCode == PitCode.Twenty) < TwentyPercentBufferSize)
-                    {
-                        SetPitPallet(Levels.None, palletItem, PitCode.Twenty);
-                        moveCommand = Constant.Assignment1MoveCommandForward;
-                        extendedState = $"Routing Pallet {palletID} to the 20% Area.";
-                        return true;
-                    }
-                    moveCommand = Constant.NoMoveCommand;
-                    extendedState = $"Pallet {palletID} does not currently have an available Destination.";
-                    fault = string.Empty;
-                    return false;
-                }
-                else if (palletItem.Status == PalletStatus.Purge
+                if (palletItem.Status == PalletStatus.Purge
                     || palletItem.Status == PalletStatus.Unknown)
                 {
                     PalletStatus originalStatus = palletItem.Status;
@@ -1086,6 +1074,57 @@ namespace Mss.Data
                     fault = string.Empty;
                     return false;
                 }
+                else if (sendToTwentyPercentArea)
+                {
+                    if (_assignmentPit.TryGetItem(palletID, out PitItem pitItem))
+                    {
+                        if (pitItem.PitCode != PitCode.Twenty)
+                        {
+                            SetPitPallet(Levels.None, palletItem, PitCode.Twenty);
+                        }
+                        palletItem = pitItem.Pallet;
+                        moveCommand = Constant.Assignment1MoveCommandForward;
+                        extendedState = $"Routing Pallet {palletID} to the 20% Area.";
+                        return true;
+                    }
+                    else if (_assignmentPit.Values.Count(p => p.PitCode == PitCode.Twenty) < TwentyPercentBufferSize)
+                    {
+                        SetPitPallet(Levels.None, palletItem, PitCode.Twenty);
+                        moveCommand = Constant.Assignment1MoveCommandForward;
+                        extendedState = $"Routing Pallet {palletID} to the 20% Area.";
+                        return true;
+                    }
+                    moveCommand = Constant.NoMoveCommand;
+                    extendedState = $"Pallet {palletID} does not currently have an available Destination.";
+                    fault = string.Empty;
+                    return false;
+                }
+                else if (_assignmentPit.TryGetItem(palletID, out PitItem pitItem))
+                {
+                    palletItem = pitItem.Pallet;
+                    if (pitItem.PitCode == PitCode.Lower)
+                    {
+                        moveCommand = Constant.Assignment1MoveCommandLower;
+                        extendedState = $"Routing Pallet {palletID} to the {pitItem.PitCode.ToText()} Level.";
+                        return true;
+                    }
+                    else if (pitItem.PitCode == PitCode.Upper)
+                    {
+                        moveCommand = Constant.Assignment1MoveCommandForward;
+                        extendedState = $"Routing Pallet {palletID} to the {pitItem.PitCode.ToText()} Level.";
+                        return true;
+                    }
+                    else if (pitItem.PitCode == PitCode.Twenty)
+                    {
+                        moveCommand = Constant.Assignment1MoveCommandForward;
+                        extendedState = $"Routing Pallet {palletID} to the 20% Area.";
+                        return true;
+                    }
+                    else
+                    {
+                        _ = _assignmentPit.Remove(palletID);
+                    }
+                }
                 if (_GetAvailableLevel(Levels.Lower, out availableLevel))
                 {
                     if (availableLevel == Levels.Lower)
@@ -1114,7 +1153,8 @@ namespace Mss.Data
         }
 
         // Must be called from within _LockAll()
-        private bool _ProcessPalletAtAssignment2(
+        private bool _ProcessPalletAtAssignment23(
+            OperationCode operationCode,
             string palletID,
             out PalletItem palletItem,
             out int moveCommand,
@@ -1122,7 +1162,7 @@ namespace Mss.Data
             out string fault)
         {
             if (!MesInterface.TryFetchPalletItem(
-                OperationCode.AS2,
+                operationCode,
                 palletID,
                 out bool sendToTwentyPercentArea,
                 out PalletItem fetchedPalletItem,
@@ -1143,9 +1183,59 @@ namespace Mss.Data
             {
                 palletItem = fetchedPalletItem;
                 Levels availableLevel;
-                if (sendToTwentyPercentArea)
+                if (palletItem.Status == PalletStatus.Purge
+                    || palletItem.Status == PalletStatus.Unknown)
                 {
-                    if (_assignmentPit.Values.Count(p => p.PitCode == PitCode.Twenty) <= TwentyPercentBufferSize)
+                    PalletStatus originalStatus = palletItem.Status;
+                    palletItem.Status = PalletStatus.Purge;
+                    _ = _assignmentPit.Remove(palletID);
+                    if (_GetAvailableLevel(Levels.Lower, out availableLevel))
+                    {
+                        if (availableLevel == Levels.Lower)
+                        {
+                            moveCommand = operationCode == OperationCode.AS2
+                                ? Constant.Assignment2MoveCommandLower
+                                : Constant.Assignment3MoveCommandLower;
+                            SetPitPallet(Levels.None, palletItem, PitCode.Lower);
+                            extendedState = $"Routing Pallet {palletID} to Purge via Lower Level.";
+                        }
+                        else // availableLevel == Levels.Upper
+                        {
+                            moveCommand = operationCode == OperationCode.AS2
+                                ? Constant.Assignment2MoveCommandUpper
+                                : Constant.Assignment3MoveCommandUpper;
+                            SetPitPallet(Levels.None, palletItem, PitCode.Upper);
+                            extendedState = $"Routing Pallet {palletID} to Purge via Upper Level.";
+                        }
+                        string comment = originalStatus == PalletStatus.Unknown
+                            ? $"Pallet {palletItem.PalletID} received at Assignment2 with no data"
+                            : $"Purge Pallet {palletItem.PalletID} received at Assignment2";
+                        palletItem.Comment = comment;
+                        XSystemEvent.Publish(
+                            "Assignment 2",
+                            XSystemEventLevel.Warning,
+                            comment);
+                        return true;
+                    }
+                    moveCommand = Constant.NoMoveCommand;
+                    extendedState = $"Pallet {palletID} does not currently have an available Destination.";
+                    fault = string.Empty;
+                    return false;
+                }
+                else if (sendToTwentyPercentArea)
+                {
+                    if (_assignmentPit.TryGetItem(palletID, out PitItem pitItem))
+                    {
+                        if (pitItem.PitCode != PitCode.Twenty)
+                        {
+                            SetPitPallet(Levels.None, palletItem, PitCode.Twenty);
+                        }
+                        palletItem = pitItem.Pallet;
+                        moveCommand = Constant.Assignment2MoveCommandTwenty;
+                        extendedState = $"Routing Pallet {palletID} to the 20% Area.";
+                        return true;
+                    }
+                    else if (_assignmentPit.Values.Count(p => p.PitCode == PitCode.Twenty) <= TwentyPercentBufferSize)
                     {
                         SetPitPallet(Levels.None, palletItem, PitCode.Twenty);
                         moveCommand = Constant.Assignment2MoveCommandTwenty;
@@ -1157,52 +1247,52 @@ namespace Mss.Data
                     fault = string.Empty;
                     return false;
                 }
-                else if (palletItem.Status == PalletStatus.Purge
-                    || palletItem.Status == PalletStatus.Unknown)
+                else if (_assignmentPit.TryGetItem(palletID, out PitItem pitItem))
                 {
-                    PalletStatus originalStatus = palletItem.Status;
-                    palletItem.Status = PalletStatus.Purge;
-                    _ = _assignmentPit.Remove(palletID);
-                    if (_GetAvailableLevel(Levels.Lower, out availableLevel))
+                    palletItem = pitItem.Pallet;
+                    if (pitItem.PitCode == PitCode.Lower)
                     {
-                        if (availableLevel == Levels.Lower)
-                        {
-                            moveCommand = Constant.Assignment2MoveCommandLower;
-                            SetPitPallet(Levels.None, palletItem, PitCode.Lower);
-                            extendedState = $"Routing Pallet {palletID} to Purge via Lower Level.";
-                        }
-                        else // availableLevel == Levels.Upper
-                        {
-                            moveCommand = Constant.Assignment2MoveCommandUpper;
-                            SetPitPallet(Levels.None, palletItem, PitCode.Upper);
-                            extendedState = $"Routing Pallet {palletID} to Purge via Upper Level.";
-                        }
-                        string comment = originalStatus == PalletStatus.Unknown
-                            ? $"Pallet {palletItem.PalletID} received at Assignment2 with no data"
-                            : $"Purge Pallet {palletItem.PalletID} received at Assignment2";
-                        palletItem.Comment = comment;
-                        XSystemEvent.Publish(
-                            "Assignment 1",
-                            XSystemEventLevel.Warning,
-                            comment);
+                        moveCommand = operationCode == OperationCode.AS2
+                            ? Constant.Assignment2MoveCommandLower
+                            : Constant.Assignment3MoveCommandLower;
+                        extendedState = $"Routing Pallet {palletID} to the {pitItem.PitCode.ToText()} Level.";
                         return true;
                     }
-                    moveCommand = Constant.NoMoveCommand;
-                    extendedState = $"Pallet {palletID} does not currently have an available Destination.";
-                    fault = string.Empty;
-                    return false;
+                    else if (pitItem.PitCode == PitCode.Upper)
+                    {
+                        moveCommand = operationCode == OperationCode.AS2
+                            ? Constant.Assignment2MoveCommandUpper
+                            : Constant.Assignment3MoveCommandUpper;
+                        extendedState = $"Routing Pallet {palletID} to the {pitItem.PitCode.ToText()} Level.";
+                        return true;
+                    }
+                    else if (operationCode == OperationCode.AS2
+                        && pitItem.PitCode == PitCode.Twenty)
+                    {
+                        moveCommand = Constant.Assignment2MoveCommandTwenty;
+                        extendedState = $"Routing Pallet {palletID} to the 20% Area.";
+                        return true;
+                    }
+                    else
+                    {
+                        _ = _assignmentPit.Remove(palletID);
+                    }
                 }
                 if (_GetAvailableLevel(Levels.Lower, out availableLevel))
                 {
                     if (availableLevel == Levels.Lower)
                     {
-                        moveCommand = Constant.Assignment2MoveCommandLower;
+                        moveCommand = operationCode == OperationCode.AS2
+                            ? Constant.Assignment2MoveCommandLower
+                            : Constant.Assignment3MoveCommandLower;
                         SetPitPallet(Levels.None, palletItem, PitCode.Lower);
                         extendedState = $"Routing Pallet {palletID} to Lower Level.";
                     }
                     else // availableLevel == Levels.Upper
                     {
-                        moveCommand = Constant.Assignment2MoveCommandUpper;
+                        moveCommand = operationCode == OperationCode.AS2
+                            ? Constant.Assignment2MoveCommandUpper
+                            : Constant.Assignment3MoveCommandUpper;
                         SetPitPallet(Levels.None, palletItem, PitCode.Upper);
                         extendedState = $"Routing Pallet {palletID} to Upper Level.";
                     }
@@ -1220,99 +1310,232 @@ namespace Mss.Data
         }
 
         // Must be called from within _LockAll()
-        private bool _ProcessPalletAtAssignment3(
-            string palletID,
-            out PalletItem palletItem,
-            out int moveCommand,
-            out string extendedState,
-            out string fault)
-        {
-            if (!MesInterface.TryFetchPalletItem(
-                OperationCode.AS3,
-                palletID,
-                out bool sendToTwentyPercentArea,
-                out PalletItem fetchedPalletItem,
-                out fault))
-            {
-                palletItem = null;
-                moveCommand = Constant.NoMoveCommand;
-                extendedState = string.Empty;
-                return false;
-            }
+//         private bool _ProcessPalletAtAssignment2(
+//             string palletID,
+//             out PalletItem palletItem,
+//             out int moveCommand,
+//             out string extendedState,
+//             out string fault)
+//         {
+//             if (!MesInterface.TryFetchPalletItem(
+//                 OperationCode.AS2,
+//                 palletID,
+//                 out bool sendToTwentyPercentArea,
+//                 out PalletItem fetchedPalletItem,
+//                 out fault))
+//             {
+//                 palletItem = null;
+//                 moveCommand = Constant.NoMoveCommand;
+//                 extendedState = string.Empty;
+//                 return false;
+//             }
+// 
+//             moveCommand = Constant.NoMoveCommand;
+//             extendedState = string.Empty;
+//             fault = string.Empty;
+// 
+//             _LockAll();
+//             try
+//             {
+//                 palletItem = fetchedPalletItem;
+//                 Levels availableLevel;
+//                 if (palletItem.Status == PalletStatus.Purge
+//                     || palletItem.Status == PalletStatus.Unknown)
+//                 {
+//                     PalletStatus originalStatus = palletItem.Status;
+//                     palletItem.Status = PalletStatus.Purge;
+//                     _ = _assignmentPit.Remove(palletID);
+//                     if (_GetAvailableLevel(Levels.Lower, out availableLevel))
+//                     {
+//                         if (availableLevel == Levels.Lower)
+//                         {
+//                             moveCommand = Constant.Assignment2MoveCommandLower;
+//                             SetPitPallet(Levels.None, palletItem, PitCode.Lower);
+//                             extendedState = $"Routing Pallet {palletID} to Purge via Lower Level.";
+//                         }
+//                         else // availableLevel == Levels.Upper
+//                         {
+//                             moveCommand = Constant.Assignment2MoveCommandUpper;
+//                             SetPitPallet(Levels.None, palletItem, PitCode.Upper);
+//                             extendedState = $"Routing Pallet {palletID} to Purge via Upper Level.";
+//                         }
+//                         string comment = originalStatus == PalletStatus.Unknown
+//                             ? $"Pallet {palletItem.PalletID} received at Assignment2 with no data"
+//                             : $"Purge Pallet {palletItem.PalletID} received at Assignment2";
+//                         palletItem.Comment = comment;
+//                         XSystemEvent.Publish(
+//                             "Assignment 2",
+//                             XSystemEventLevel.Warning,
+//                             comment);
+//                         return true;
+//                     }
+//                     moveCommand = Constant.NoMoveCommand;
+//                     extendedState = $"Pallet {palletID} does not currently have an available Destination.";
+//                     fault = string.Empty;
+//                     return false;
+//                 }
+//                 else if (sendToTwentyPercentArea)
+//                 {
+//                     if (_assignmentPit.TryGetItem(palletID, out PitItem pitItem))
+//                     {
+//                         palletItem = pitItem.Pallet;
+//                         moveCommand = Constant.Assignment2MoveCommandTwenty;
+//                         extendedState = $"Routing Pallet {palletID} to the 20% Area.";
+//                         return true;
+//                     }
+//                     else if (_assignmentPit.Values.Count(p => p.PitCode == PitCode.Twenty) <= TwentyPercentBufferSize)
+//                     {
+//                         SetPitPallet(Levels.None, palletItem, PitCode.Twenty);
+//                         moveCommand = Constant.Assignment2MoveCommandTwenty;
+//                         extendedState = $"Routing Pallet {palletID} to the 20% Area.";
+//                         return true;
+//                     }
+//                     moveCommand = Constant.NoMoveCommand;
+//                     extendedState = $"Pallet {palletID} does not currently have an available Destination.";
+//                     fault = string.Empty;
+//                     return false;
+//                 }
+//                 else if (_assignmentPit.TryGetItem(palletID, out PitItem pitItem))
+//                 {
+//                     palletItem = pitItem.Pallet;
+//                     if (pitItem.PitCode == PitCode.Lower)
+//                     {
+//                         moveCommand = Constant.Assignment2MoveCommandLower;
+//                         extendedState = $"Routing Pallet {palletID} to the {pitItem.PitCode.ToText()} Level.";
+//                         return true;
+//                     }
+//                     else if (pitItem.PitCode == PitCode.Upper)
+//                     {
+//                         moveCommand = Constant.Assignment2MoveCommandUpper;
+//                         extendedState = $"Routing Pallet {palletID} to the {pitItem.PitCode.ToText()} Level.";
+//                         return true;
+//                     }
+//                     else
+//                     {
+//                         _ = _assignmentPit.Remove(palletID);
+//                     }
+//                 }
+//                 if (_GetAvailableLevel(Levels.Lower, out availableLevel))
+//                 {
+//                     if (availableLevel == Levels.Lower)
+//                     {
+//                         moveCommand = Constant.Assignment2MoveCommandLower;
+//                         SetPitPallet(Levels.None, palletItem, PitCode.Lower);
+//                         extendedState = $"Routing Pallet {palletID} to Lower Level.";
+//                     }
+//                     else // availableLevel == Levels.Upper
+//                     {
+//                         moveCommand = Constant.Assignment2MoveCommandUpper;
+//                         SetPitPallet(Levels.None, palletItem, PitCode.Upper);
+//                         extendedState = $"Routing Pallet {palletID} to Upper Level.";
+//                     }
+//                     return true;
+//                 }
+//                 moveCommand = Constant.NoMoveCommand;
+//                 extendedState = $"Pallet {palletID} does not currently have an available Destination.";
+//                 fault = string.Empty;
+//                 return false;
+//             }
+//             finally
+//             {
+//                 _UnlockAll();
+//             }
+//         }
 
-            moveCommand = Constant.NoMoveCommand;
-            extendedState = string.Empty;
-
-            _LockAll();
-            try
-            {
-                palletItem = fetchedPalletItem;
-                Levels availableLevel;
-                if (sendToTwentyPercentArea)
-                {
-                    SetPitPallet(Levels.None, palletItem, PitCode.Twenty);
-                    moveCommand = Constant.Assignment3MoveCommandTwenty;
-                    extendedState = $"Routing Pallet {palletID} to the 20% Area.";
-                    return true;
-                }
-                else if (palletItem.Status == PalletStatus.Purge
-                    || palletItem.Status == PalletStatus.Unknown)
-                {
-                    palletItem.Status = PalletStatus.Purge;
-                    _ = _assignmentPit.Remove(palletID);
-                    if (_GetAvailableLevel(Levels.Lower, out availableLevel))
-                    {
-                        if (availableLevel == Levels.Lower)
-                        {
-                            moveCommand = Constant.Assignment3MoveCommandLower;
-                            SetPitPallet(Levels.None, palletItem, PitCode.Lower);
-                            extendedState = $"Routing Pallet {palletID} to Purge via Lower Level.";
-                        }
-                        else // availableLevel == Levels.Upper
-                        {
-                            moveCommand = Constant.Assignment3MoveCommandUpper;
-                            SetPitPallet(Levels.None, palletItem, PitCode.Upper);
-                            extendedState = $"Routing Pallet {palletID} to Purge via Upper Level.";
-                        }
-                        string comment = $"Pallet {palletItem.PalletID} received at Assignment3 with no data";
-                        palletItem.Comment = comment;
-                        XSystemEvent.Publish(
-                            "Assignment 1",
-                            XSystemEventLevel.Warning,
-                            comment);
-                        return true;
-                    }
-                    moveCommand = Constant.NoMoveCommand;
-                    extendedState = $"Pallet {palletID} does not currently have an available Destination.";
-                    fault = string.Empty;
-                    return false;
-                }
-                if (_GetAvailableLevel(Levels.Lower, out availableLevel))
-                {
-                    if (availableLevel == Levels.Lower)
-                    {
-                        moveCommand = Constant.Assignment3MoveCommandLower;
-                        SetPitPallet(Levels.None, palletItem, PitCode.Lower);
-                        extendedState = $"Routing Pallet {palletID} to Lower Level.";
-                    }
-                    else // availableLevel == Levels.Upper
-                    {
-                        moveCommand = Constant.Assignment3MoveCommandUpper;
-                        SetPitPallet(Levels.None, palletItem, PitCode.Upper);
-                        extendedState = $"Routing Pallet {palletID} to Upper Level.";
-                    }
-                    return true;
-                }
-                moveCommand = Constant.NoMoveCommand;
-                extendedState = $"Pallet {palletID} does not currently have a Destination.";
-                fault = string.Empty;
-                return false;
-            }
-            finally
-            {
-                _UnlockAll();
-            }
-        }
+        // Must be called from within _LockAll()
+//         private bool _ProcessPalletAtAssignment3(
+//             string palletID,
+//             out PalletItem palletItem,
+//             out int moveCommand,
+//             out string extendedState,
+//             out string fault)
+//         {
+//             if (!MesInterface.TryFetchPalletItem(
+//                 OperationCode.AS3,
+//                 palletID,
+//                 out bool sendToTwentyPercentArea,
+//                 out PalletItem fetchedPalletItem,
+//                 out fault))
+//             {
+//                 palletItem = null;
+//                 moveCommand = Constant.NoMoveCommand;
+//                 extendedState = string.Empty;
+//                 return false;
+//             }
+// 
+//             moveCommand = Constant.NoMoveCommand;
+//             extendedState = string.Empty;
+// 
+//             _LockAll();
+//             try
+//             {
+//                 palletItem = fetchedPalletItem;
+//                 Levels availableLevel;
+//                 if (sendToTwentyPercentArea)
+//                 {
+//                     SetPitPallet(Levels.None, palletItem, PitCode.Twenty);
+//                     moveCommand = Constant.Assignment3MoveCommandTwenty;
+//                     extendedState = $"Routing Pallet {palletID} to the 20% Area.";
+//                     return true;
+//                 }
+//                 else if (palletItem.Status == PalletStatus.Purge
+//                     || palletItem.Status == PalletStatus.Unknown)
+//                 {
+//                     palletItem.Status = PalletStatus.Purge;
+//                     _ = _assignmentPit.Remove(palletID);
+//                     if (_GetAvailableLevel(Levels.Lower, out availableLevel))
+//                     {
+//                         if (availableLevel == Levels.Lower)
+//                         {
+//                             moveCommand = Constant.Assignment3MoveCommandLower;
+//                             SetPitPallet(Levels.None, palletItem, PitCode.Lower);
+//                             extendedState = $"Routing Pallet {palletID} to Purge via Lower Level.";
+//                         }
+//                         else // availableLevel == Levels.Upper
+//                         {
+//                             moveCommand = Constant.Assignment3MoveCommandUpper;
+//                             SetPitPallet(Levels.None, palletItem, PitCode.Upper);
+//                             extendedState = $"Routing Pallet {palletID} to Purge via Upper Level.";
+//                         }
+//                         string comment = $"Pallet {palletItem.PalletID} received at Assignment3 with no data";
+//                         palletItem.Comment = comment;
+//                         XSystemEvent.Publish(
+//                             "Assignment 1",
+//                             XSystemEventLevel.Warning,
+//                             comment);
+//                         return true;
+//                     }
+//                     moveCommand = Constant.NoMoveCommand;
+//                     extendedState = $"Pallet {palletID} does not currently have an available Destination.";
+//                     fault = string.Empty;
+//                     return false;
+//                 }
+//                 if (_GetAvailableLevel(Levels.Lower, out availableLevel))
+//                 {
+//                     if (availableLevel == Levels.Lower)
+//                     {
+//                         moveCommand = Constant.Assignment3MoveCommandLower;
+//                         SetPitPallet(Levels.None, palletItem, PitCode.Lower);
+//                         extendedState = $"Routing Pallet {palletID} to Lower Level.";
+//                     }
+//                     else // availableLevel == Levels.Upper
+//                     {
+//                         moveCommand = Constant.Assignment3MoveCommandUpper;
+//                         SetPitPallet(Levels.None, palletItem, PitCode.Upper);
+//                         extendedState = $"Routing Pallet {palletID} to Upper Level.";
+//                     }
+//                     return true;
+//                 }
+//                 moveCommand = Constant.NoMoveCommand;
+//                 extendedState = $"Pallet {palletID} does not currently have a Destination.";
+//                 fault = string.Empty;
+//                 return false;
+//             }
+//             finally
+//             {
+//                 _UnlockAll();
+//             }
+//         }
 
         #endregion
 
@@ -1538,13 +1761,13 @@ namespace Mss.Data
                     });
                 foreach (LoadItem pickableItem in pickableloadItems)
                 {
-                    if (calledByCrane)
-                    {
-                        if (!_systemSettings.CanDoLoadPick(craneNumber, pickableItem.SlugLevel))
-                        {
-                            continue;
-                        }
-                    }
+//                     if (calledByCrane)
+//                     {
+//                         if (!_systemSettings.CanDoLoadPick(craneNumber, pickableItem.SlugLevel))
+//                         {
+//                             continue;
+//                         }
+//                     }
                     loadItem = pickableItem;
                     loadItem.Status = calledByCrane
                         ? LoadItemStatus.Picking
@@ -2126,6 +2349,34 @@ namespace Mss.Data
                 out loadItem);
         }
 
+//         // Must be called from within _LockAll()
+//         private bool _TryAssignHotJobAtCrane(
+//             CraneNumber craneNumber,
+//             Levels levels,
+//             PalletItem palletItem,
+//             out LoadItem loadItem)
+//         {
+//             _LockAll();
+//             try
+//             {
+//                 loadItem = null;
+//                 return _systemSettings.CanDoLoadPick(craneNumber, levels)
+//                     && !_storage.AnyPickable(
+//                         CraneNumber.None,
+//                         palletItem.Sku)
+//                     && _TryAssignHotJob(
+//                         true,
+//                         levels,
+//                         craneNumber,
+//                         palletItem,
+//                         out loadItem);
+//             }
+//             finally
+//             {
+//                 _UnlockAll();
+//             }
+//         }
+
         // Must be called from within _LockAll()
         private bool _TryAssignHotJobAtCrane(
             CraneNumber craneNumber,
@@ -2137,12 +2388,28 @@ namespace Mss.Data
             try
             {
                 loadItem = null;
-                return !_storage.AnyPickable(
+
+                // levels can hold both Lower and Upper, but CanDoLoadPick()
+                // accepts one level at a time, so keep only the levels that can pick
+                Levels pickableLevels = Levels.None;
+                if (levels.IsFlagSet(Levels.Lower)
+                    && _systemSettings.CanDoLoadPick(craneNumber, Levels.Lower))
+                {
+                    pickableLevels |= Levels.Lower;
+                }
+                if (levels.IsFlagSet(Levels.Upper)
+                    && _systemSettings.CanDoLoadPick(craneNumber, Levels.Upper))
+                {
+                    pickableLevels |= Levels.Upper;
+                }
+
+                return pickableLevels != Levels.None
+                    && !_storage.AnyPickable(
                         CraneNumber.None,
                         palletItem.Sku)
                     && _TryAssignHotJob(
                         true,
-                        levels,
+                        pickableLevels,
                         craneNumber,
                         palletItem,
                         out loadItem);
@@ -2860,7 +3127,7 @@ namespace Mss.Data
                             : $"(WRONG LEVEL) Releasing Wrong-Level Pallet {palletID}.";
                         return true;
                     }
-                    if (slug.IsNextInLaneToSequence(loadItem.NextNodeIndex))
+                    if (slug.IsNextInLaneToSequence(loadItem.NodeIndex))
                     {
                         moveCommand = Constant.RecircBufferMoveCommandRelease;
                         extendedState = palletItem.PalletID != recircPallet.PalletID
@@ -3162,7 +3429,7 @@ namespace Mss.Data
                 XArgumentChecker.ThrowIfNotContainedIn(
                     slugLetter,
                     nameof(slugLetter),
-                    new[] { SlugLetter.A, SlugLetter.B });
+                    _validSlugLetters);
 
                 if (!_systemSettings.AutoAcceptLoadsEnabled)
                 {
@@ -3326,7 +3593,7 @@ namespace Mss.Data
             XArgumentChecker.ThrowIfNotContainedIn(
                 slugLetter,
                 nameof(slugLetter),
-                new[] { SlugLetter.A, SlugLetter.B });
+                _validSlugLetters);
 
             int loadNumber;
             DateTime startedOn;
@@ -3514,7 +3781,7 @@ namespace Mss.Data
             XArgumentChecker.ThrowIfNotContainedIn(
                 slugLetter,
                 nameof(slugLetter),
-                new[] { SlugLetter.A, SlugLetter.B });
+                _validSlugLetters);
 
 //             int loadNumber;
 //             Slug slug;
@@ -3616,7 +3883,7 @@ namespace Mss.Data
 //             XArgumentChecker.ThrowIfNotContainedIn(
 //                 slugLetter,
 //                 nameof(slugLetter),
-//                 new[] { SlugLetter.A, SlugLetter.B });
+//                 _validSlugLetters);
 // 
 // //             int loadNumber;
 // //             DateTime startedOn;
@@ -4246,28 +4513,25 @@ namespace Mss.Data
                 }
                 _systemSettings.LastCsnReleased = lastCsnReleased;
 
-                if (targetSlug.SlugLetter == SlugLetter.A)
+                if (firstReleaseToSlug)
                 {
-                    if (firstReleaseToSlug)
+                    if (targetSlug.SlugLetter == SlugLetter.A)
                     {
                         _systemSettings.SlugALoadNumber = _systemSettings.NextLoadNumber;
                         _systemSettings.SlugALoadStartedOn = DateTime.Now;
                     }
-                }
-                else // has to be Slug B
-                {
-                    if (firstReleaseToSlug)
+                    else // has to be Slug B
                     {
                         _systemSettings.SlugBLoadNumber = _systemSettings.NextLoadNumber;
                         _systemSettings.SlugBLoadStartedOn = DateTime.Now;
                     }
                 }
 
-//                 Slug otherSlug = _slugManager.GetOtherSlug(targetSlug);
-//                 if (otherSlug.PresequencedOrGreater)
-//                 {
-//                     targetSlug.ApplyInitialPickableStatuses();
-//                 }
+                //                 Slug otherSlug = _slugManager.GetOtherSlug(targetSlug);
+                //                 if (otherSlug.PresequencedOrGreater)
+                //                 {
+                //                     targetSlug.ApplyInitialPickableStatuses();
+                //                 }
                 targetSlug.ApplyInitialPickableStatuses();
 
                 error = string.Empty;
@@ -4449,7 +4713,7 @@ namespace Mss.Data
                         && b.Status == BroadcastStatus.Shipped)
                     .Select(b => b.Csn)
                     .ToList();
-                _RecoverBroadcast(csnListToRecover);
+                 _RecoverBroadcast(csnListToRecover);
             }
             _broadcast.Touch();
             load.Touch();

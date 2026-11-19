@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -8,11 +9,17 @@ namespace Mss.Common
 {
     public static class Constant
     {
-        public static readonly DateTime BeginningOfTime = DateTime.Parse("01/01/2000 00:00:00");
-        public static readonly DateTime BeforeBeginningOfTime = DateTime.Parse("12/31/1999 11:59:59");
+        public static readonly DateTime BeginningOfTime = DateTime.Parse(
+            "01/01/2000 00:00:00",
+            CultureInfo.GetCultureInfo("en-US"));
+        public static readonly DateTime BeforeBeginningOfTime = DateTime.Parse(
+            "12/31/1999 11:59:59",
+            CultureInfo.GetCultureInfo("en-US"));
         public static readonly string LongDateTimeFormat24 = "yyyy-MM-dd HH:mm:ss.fff";
         public static readonly string DateTimeFormat24 = "yyyy-MM-dd HH:mm:ss";
         public static readonly string DisplayDateTimeFormat12 = "MM/dd/yyyy hh:mm:ss tt";
+
+        public const string MoveCompletedTimerPeriodSecondsName = "MoveCompletedTimerPeriodSeconds";
 
         public const string PalletTrackerTableName = "PalletTracker";
         public const string PurgePalletsTableName = "PurgePallets";
@@ -247,9 +254,9 @@ namespace Mss.Common
 
         // === THESE ARRAYS APPLY TO LOADS OF 54 PALLETS ====================================================
 
-//         public static readonly int[] UpperLevelStartIndexes = new[] { 0, 1, 2, 24, 25, 26 };
-//         public static readonly int[] LowerLevelStartIndexes = new[] { 27, 28, 29, 51, 52, 53 };
-        public static readonly int[] InitialPickableStatusIndexes = new[] { 0, 1, 2, 24, 25, 26, 27, 28, 29, 51, 52, 53 };
+        public static readonly int[] UpperFirstNodeIndexesOfLanes = new[] { 0, 1, 2, 24, 25, 26 };
+        public static readonly int[] LowerFirstNodeIndexesOfLanes = new[] { 27, 28, 29, 51, 52, 53 };
+        public static readonly int[] FirstNodeIndexesOfLanes = new[] { 0, 1, 2, 24, 25, 26, 27, 28, 29, 51, 52, 53 };
 
         public static readonly int[] PickSearchOrder = new int[]
         {

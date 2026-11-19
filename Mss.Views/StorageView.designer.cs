@@ -567,7 +567,7 @@
             this._lblComment.Size = new System.Drawing.Size(490, 23);
             this._lblComment.TabIndex = 43;
             this._lblComment.TextAlign = System.Drawing.ContentAlignment.MiddleLeft;
-            this._lblComment.TextChanged += new System.EventHandler(this._lblComment_TextChanged);
+            this._lblComment.TextChanged += new System.EventHandler(this._LblComment_TextChanged);
             // 
             // _lblBuiltOn
             // 
@@ -867,8 +867,8 @@
             this._navigatorBtnClearBin.Image = global::Mss.Views.Properties.Resources.RedMinus24;
             this._navigatorBtnClearBin.ImageTransparentColor = System.Drawing.Color.Magenta;
             this._navigatorBtnClearBin.Name = "_navigatorBtnClearBin";
-            this._navigatorBtnClearBin.Size = new System.Drawing.Size(89, 28);
-            this._navigatorBtnClearBin.Text = "Empty Bin";
+            this._navigatorBtnClearBin.Size = new System.Drawing.Size(82, 28);
+            this._navigatorBtnClearBin.Text = "Clear Bin";
             this._navigatorBtnClearBin.Click += new System.EventHandler(this._NavigatorBtnClearBin_Click);
             // 
             // toolStripDropDownButton1

@@ -31,6 +31,7 @@ EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "ArchiveSqlScripts", "ArchiveSqlScripts", "{13B24C53-FE68-490E-8BEE-EAFA16017C4C}"
 	ProjectSection(SolutionItems) = preProject
 		ArchiveSqlScripts\CreateLoadArchiveTables.sql = ArchiveSqlScripts\CreateLoadArchiveTables.sql
+		ArchiveSqlScripts\CreateOperationStateTable.sql = ArchiveSqlScripts\CreateOperationStateTable.sql
 		ArchiveSqlScripts\CreatePalletEventTrackerTable.sql = ArchiveSqlScripts\CreatePalletEventTrackerTable.sql
 		ArchiveSqlScripts\CreatePurgePalletsTable.sql = ArchiveSqlScripts\CreatePurgePalletsTable.sql
 		ArchiveSqlScripts\CreateSystemEventArchiveTables.sql = ArchiveSqlScripts\CreateSystemEventArchiveTables.sql

@@ -1645,12 +1645,8 @@ namespace Mss.Operations
                             CraneNumber.ToText(),
                             XSystemEventLevel.Error,
                             $"Actual {Constant.PalletTypeLoad} Pallet ID {PalletID} did not match Inventory Pallet ID {CurrentPallet.PalletID} for Location {GetCommand}. Restored pallet with correct data and Rolled Back Pick.");
-                        CurrentPallet = palletItem;
-
-                        //??? BOTH NECESSARY, OR ONLY ONE? WHICH ONE?
                         DataLayer.RollBackLoadPick(CurrentPallet.PalletID, true);
-                        DataLayer.RollBackLoadPick(PalletID, true);
-
+                        CurrentPallet = palletItem;
                         CurrentCraneFunction = CraneFunction.Store;
                         PublishStateDetails();
                     }

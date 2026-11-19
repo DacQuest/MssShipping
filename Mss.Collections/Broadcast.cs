@@ -242,7 +242,7 @@ namespace Mss.Collections
                 largestBroadcastReceived).Count;
         }
 
-        public void PurgeOldBroadcast()
+        public void PurgeOldBroadcast(ref bool touch)
         {
             _ = Lock();
 //             bool oldSetting = InhibitChangeNotifications;
@@ -265,7 +265,7 @@ namespace Mss.Collections
                     foreach (BroadcastItem broadcastItem in listToPurge)
                     {
                         _ = Remove(broadcastItem.Csn, true);
-//                         touch = true;
+                        touch = true;
                     }
                 }
             }

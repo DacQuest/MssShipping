@@ -19,7 +19,7 @@ namespace Mss.ShippingAgent
             Run(
                 typeof(Program),
                 typeof(XAgentApplicationContext),
-                Properties.Resources.TempIcon,
+                Properties.Resources.Magna,
                 true);
         }
     }

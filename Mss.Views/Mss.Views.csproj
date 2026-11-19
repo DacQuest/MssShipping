@@ -337,6 +337,9 @@
     <Compile Include="BulkSystemSettingsEditForm.designer.cs">
       <DependentUpon>BulkSystemSettingsEditForm.cs</DependentUpon>
     </Compile>
+    <Compile Include="CardButton.cs">
+      <SubType>Component</SubType>
+    </Compile>
     <Compile Include="CheckGroupBox.cs">
       <SubType>Component</SubType>
     </Compile>
@@ -382,6 +385,13 @@
     <Compile Include="CloseLoadConfirmationForm.designer.cs">
       <DependentUpon>CloseLoadConfirmationForm.cs</DependentUpon>
     </Compile>
+    <Compile Include="QuickFillBinForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="QuickFillBinForm.designer.cs">
+      <DependentUpon>QuickFillBinForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="RackSideGrid.cs" />
     <Compile Include="SelectBroadcastReleaseCountForm.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -465,12 +475,6 @@
       <DesignTime>True</DesignTime>
       <DependentUpon>Resources.resx</DependentUpon>
     </Compile>
-    <Compile Include="QuickBinFillForm.cs">
-      <SubType>Form</SubType>
-    </Compile>
-    <Compile Include="QuickBinFillForm.designer.cs">
-      <DependentUpon>QuickBinFillForm.cs</DependentUpon>
-    </Compile>
     <Compile Include="ReprintLabelConfirmationForm.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -525,19 +529,39 @@
     <Compile Include="ShipperArchiveView.designer.cs">
       <DependentUpon>ShipperArchiveView.cs</DependentUpon>
     </Compile>
+    <Compile Include="SlugGrid2.cs">
+      <SubType>Component</SubType>
+    </Compile>
+    <Compile Include="SlugGrid2.designer.cs">
+      <DependentUpon>SlugGrid2.cs</DependentUpon>
+    </Compile>
     <Compile Include="SlugsView.cs">
       <SubType>UserControl</SubType>
     </Compile>
     <Compile Include="SlugsView.designer.cs">
       <DependentUpon>SlugsView.cs</DependentUpon>
     </Compile>
+    <Compile Include="SlugsView2.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="SlugsView2.designer.cs">
+      <DependentUpon>SlugsView2.cs</DependentUpon>
+    </Compile>
     <Compile Include="SlugsViewParameterSetWrapper.cs" />
-    <Compile Include="StorageEmptyBinForm.cs">
+    <Compile Include="StorageClearBinForm.cs">
       <SubType>Form</SubType>
     </Compile>
-    <Compile Include="StorageEmptyBinForm.designer.cs">
-      <DependentUpon>StorageEmptyBinForm.cs</DependentUpon>
+    <Compile Include="StorageClearBinForm.designer.cs">
+      <DependentUpon>StorageClearBinForm.cs</DependentUpon>
     </Compile>
+    <Compile Include="StorageRackPalette.cs" />
+    <Compile Include="StorageRackView.cs">
+      <SubType>UserControl</SubType>
+    </Compile>
+    <Compile Include="StorageRackView.designer.cs">
+      <DependentUpon>StorageRackView.cs</DependentUpon>
+    </Compile>
+    <Compile Include="StorageRackViewParameterSetWrapper.cs" />
     <Compile Include="StorageView.cs">
       <SubType>UserControl</SubType>
     </Compile>
@@ -623,8 +647,8 @@
       <Generator>ResXFileCodeGenerator</Generator>
       <LastGenOutput>Resources.Designer.cs</LastGenOutput>
     </EmbeddedResource>
-    <EmbeddedResource Include="QuickBinFillForm.resx">
-      <DependentUpon>QuickBinFillForm.cs</DependentUpon>
+    <EmbeddedResource Include="QuickFillBinForm.resx">
+      <DependentUpon>QuickFillBinForm.cs</DependentUpon>
     </EmbeddedResource>
     <EmbeddedResource Include="ReprintLabelConfirmationForm.resx">
       <DependentUpon>ReprintLabelConfirmationForm.cs</DependentUpon>
@@ -649,6 +673,15 @@
     </EmbeddedResource>
     <EmbeddedResource Include="SlugsView.resx">
       <DependentUpon>SlugsView.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="SlugsView2.resx">
+      <DependentUpon>SlugsView2.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="StorageClearBinForm.resx">
+      <DependentUpon>StorageClearBinForm.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="StorageRackView.resx">
+      <DependentUpon>StorageRackView.cs</DependentUpon>
     </EmbeddedResource>
     <EmbeddedResource Include="StorageView.resx">
       <DependentUpon>StorageView.cs</DependentUpon>
@@ -732,6 +765,7 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="Magna.ico" />
+    <None Include="Resources\PurpleQuestion48.png" />
     <None Include="Resources\PurpleRightArrow48.png" />
     <None Include="Resources\PurpleRightArrow24.png" />
     <None Include="Resources\GreenPlus48.png" />

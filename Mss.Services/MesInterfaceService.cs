@@ -308,7 +308,7 @@ namespace Mss.Services
 
         private void _BroadcastCoverageTimer_Expired(XTimerEventArgs e)
         {
-            _statusChangeTimerID = 0;
+            _broadcastCoverageTimerID = 0;
             _UpdateBroadcastCoverage();
             _StartBroadcastCoverageTimer();
         }

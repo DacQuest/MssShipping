@@ -47,7 +47,7 @@ namespace Mss.Collections
             _ = Lock();
             try
             {
-                foreach (int nodeIndex in Constant.InitialPickableStatusIndexes)
+                foreach (int nodeIndex in Constant.FirstNodeIndexesOfLanes)
                 {
                     var loadItem = this[nodeIndex];
                     if (loadItem.Status == LoadItemStatus.Pending)
@@ -65,6 +65,16 @@ namespace Mss.Collections
 
         public bool IsNextInLaneToSequence(int nodeIndex)
         {
+            if (nodeIndex < 0
+                || nodeIndex >= Constant.PreviousInLaneLoadIndex.Length)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(nodeIndex),
+                    nodeIndex,
+                    $"{SlugLetter.SlugDisplayName()}: Node Index {nodeIndex} is outside the {Constant.PreviousInLaneLoadIndex.Length} lane positions "
+                    + $"(slug ItemCount is {CollectionConfiguration.ItemCount}).");
+            }
+
             _ = Lock();
             try
             {
@@ -83,7 +93,11 @@ namespace Mss.Collections
             string palletID,
             out LoadItem loadItem)
         {
-            XArgumentChecker.ThrowIfNullOrWhitespace(palletID, nameof(palletID));
+            if (!palletID.ValidPalletID())
+            {
+                loadItem = null;
+                return false;
+            }
 
             _ = Lock();
             try
@@ -390,6 +404,73 @@ namespace Mss.Collections
                 }
             }
         }
+
+//         public void SetPickable(Levels levels)
+//         {
+//             Lock();
+//             try
+//             {
+//                 bool touch = false;
+//                 int maxAllocations = Constant.LevelSlugLaneCount + Constant.MaxPalletsPerRecirc;
+//                 int alreadyAllocated = _GetAlreadyAllocatedCount(level);
+//                 int completedLanes = _GetCompletedLaneCount(level);
+//                 int availableAllocations = maxAllocations - alreadyAllocated - completedLanes;
+// 
+//                 if (availableAllocations > 0)
+//                 {
+//                     foreach (LoadItem loadItem in GetLoadInPickSearchOrder())
+//                     {
+//                         if (loadItem.Status == LoadItemStatus.Pending)
+//                         {
+//                             loadItem.Status = LoadItemStatus.Pickable;
+//                             SetAt(loadItem.NodeIndex, loadItem, true);
+//                             touch = true;
+//                             if (--availableAllocations <= 0)
+//                             {
+//                                 break;
+//                             }
+//                         }
+//                     }
+//                     if (touch)
+//                     {
+//                         Touch();
+//                     }
+//                 }
+//             }
+//             finally
+//             {
+//                 Unlock();
+//             }
+//         }
+// 
+//         // Must be called from within Lock()
+//         private int _GetAlreadyAllocatedCount()
+//         {
+//             return this
+//                 .Count(l => l.Status >= LoadItemStatus.Pickable
+//                     && l.Status <= LoadItemStatus.Presequenced);
+//         }
+// 
+//         // Must be called from within Lock()
+//         private int _GetCompletedLaneCount()
+//         {
+//             int count = 0;
+//             foreach (int firstIndexInLane in Constant.FirstNodeIndexesOfLanes)
+//             {
+//                 List<LoadItemStatus> statuses = new List<LoadItemStatus>();
+//                 int nextIndex = firstIndexInLane;
+//                 while (nextIndex != Constant.AfterLast)
+//                 {
+//                     statuses.Add(this[nextIndex].Status);
+//                     nextIndex = Constant.NextInLaneLoadIndex[nextIndex];
+//                 }
+//                 if (statuses.All(s => s >= LoadItemStatus.Sequenced || s == LoadItemStatus.Invalid))
+//                 {
+//                     count++;
+//                 }
+//             }
+//             return count;
+//         }
 
     }
 }

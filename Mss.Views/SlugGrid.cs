@@ -404,6 +404,7 @@ namespace Mss.Views
 
                 // Show Context Menu
                 if (allowReprintShippingLabel
+                    || allowReprintLoadLabel
                     || _allowEditItem
                     || allowRollback
                     || allowInsertEmptyPallet)
@@ -533,7 +534,7 @@ namespace Mss.Views
             {
                 _ReprintShippingLabel(_clickedLoadIndex);
             }
-            else if (ReferenceEquals(e.ClickedItem, contextMenuReprintShippingLabel))
+            else if (ReferenceEquals(e.ClickedItem, contextMenuReprintLoadLabel))
             {
                 _ReprintLoadLabel();
             }

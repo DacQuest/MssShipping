@@ -331,11 +331,11 @@ namespace Mss.Views
                 return;
             }
             bool enable = false;
-            int waitingCount = targetSlugProxy.Cleared
-                ? Constant.LoadSize
-                : targetSlugProxy.WaitingCount;
+//             int waitingCount = targetSlugProxy.Cleared
+//                 ? Constant.LoadSize
+//                 : targetSlugProxy.WaitingCount;
             int releasableBroadcastItemCount = _broadcastProxy.ReleasableBroadcastItemCount;
-            int[] releasableCounts = Utils.GetReleasableCounts(waitingCount);
+            int[] releasableCounts = Utils.GetReleasableCounts(targetSlugProxy.WaitingCount);
             foreach (int releasableCount in releasableCounts)
             {
                 if (releasableBroadcastItemCount >=  releasableCount)

@@ -311,11 +311,25 @@ namespace Mss.Operations
 
             ClearSoftwareFaultInPlc();
 
+            XTagData tagData = ReadPlc(LowerLevelCompletedRoleName);
+            if (tagData != null
+                && tagData.Quality == XTagQuality.Good
+                && tagData.TryGetTagValue(out bool completed))
+            {
+                LowerLevelCompleted = completed;
+            }
             StartPlcTagCapture(
                 LowerLevelCompletedRoleName,
                 _LowerLevelCompleted_TagChanged,
                 XTagDataCaptureUpdateMode.OnChange);
 
+            tagData = ReadPlc(UpperLevelCompletedRoleName);
+            if (tagData != null
+                && tagData.Quality == XTagQuality.Good
+                && tagData.TryGetTagValue(out completed))
+            {
+                UpperLevelCompleted = completed;
+            }
             StartPlcTagCapture(
                 UpperLevelCompletedRoleName,
                 _UpperLevelCompleted_TagChanged,

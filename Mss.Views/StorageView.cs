@@ -42,6 +42,7 @@ namespace Mss.Views
         private bool _initializingControl = false;
         private List<BinItem> _searchResults = new List<BinItem>();
         private bool _forceContinue = false;
+        private bool _savedByUser = false;
 
         private PalletStatus _newStatus = PalletStatus.Invalid;
         private int _newHoldCode = 0;
@@ -162,9 +163,8 @@ namespace Mss.Views
                 _searchResultsGrid.Size = size;
             }
 
-            if (GetViewMessage(Constant.StorageViewInitialNodeIndexMessageName, out int goToNodeIndex))
+            if (_TryTakeInitialNodeIndex(out int goToNodeIndex))
             {
-                RemoveViewMessage(Constant.StorageViewInitialNodeIndexMessageName);
                 _originalBinItem.Copy(_storageProxy.GetAt(goToNodeIndex));
                 _workingBinItem.Copy(_originalBinItem);
                 _UpdateSpinners(goToNodeIndex);
@@ -198,6 +198,35 @@ namespace Mss.Views
             {
                 return _IsOkToContinue();
             }
+            return true;
+        }
+
+        /// <summary>
+        /// Called each time the view is switched to. When another view (e.g. StorageRackView) has
+        /// left a bin index, go to that bin. The first time the view opens, OpenView handles it.
+        /// </summary>
+        public override void ViewShowing()
+        {
+            if (_storageProxy == null)
+            {
+                return;   // not opened yet; OpenView reads the message
+            }
+            if (_TryTakeInitialNodeIndex(out int nodeIndex))
+            {
+                GoToBinIndex(nodeIndex);
+            }
+        }
+
+        /// <summary>
+        /// Reads and removes the bin index left by another view.
+        /// </summary>
+        private bool _TryTakeInitialNodeIndex(out int nodeIndex)
+        {
+            if (!GetViewMessage(Constant.StorageViewInitialNodeIndexMessageName, out nodeIndex))
+            {
+                return false;
+            }
+            RemoveViewMessage(Constant.StorageViewInitialNodeIndexMessageName);
             return true;
         }
 
@@ -313,19 +342,24 @@ namespace Mss.Views
             {
                 return false;
             }
+            if (!_originalBinItem.Different(_workingBinItem))
+            {
+                return true;
+            }
             if (!_storageProxy.SafeSetAt(
                 _originalBinItem.NodeIndex,
                 _originalBinItem,
                 ref _workingBinItem))
             {
-                NotifyUser("The original data was stale. Changes were NOT saved. The current data is now displayed.");
+                NotifyUser("Stale data. Changes NOT saved. Fresh data is now displayed.");
             }
             else
             {
-                NotifyUser("Saved by user.");
+                NotifyUser("Edited by user.");
+                _savedByUser = true;
             }
-            _originalBinItem.Copy(_workingBinItem);
-            _PopulateControls(_originalBinItem);
+//             _originalBinItem.Copy(_workingBinItem);
+//             _PopulateControls(_originalBinItem);
             return true;
         }
 
@@ -333,10 +367,7 @@ namespace Mss.Views
         {
             _lstMessages.Items.Insert(
                 0,
-                string.Format(
-                    "{0} : {1}",
-                    DateTime.Now.ToLongTimeString(),
-                    message));
+                $"{DateTime.Now.ToLongTimeString()} : {message}");
         }
 
         //public override void ViewClosed()
@@ -391,12 +422,11 @@ namespace Mss.Views
             if (binItem.NodeIndex == _originalBinItem.NodeIndex
                 && binItem.Different(_originalBinItem))
             {
-//                 NotifyUser(
-//                     String.Format(
-//                         "Bin at {0}-{1}-{2} was edited externally. The new data is displayed.",
-//                         _originalBinItem.BinAisleNumber,
-//                         _originalBinItem.BinHorizontalNumber,
-//                         _originalBinItem.BinVerticalNumber));
+                if (!_savedByUser)
+                {
+                    NotifyUser($"Edited externally. The new data is displayed.");
+                }
+                _savedByUser = false;
                 _originalBinItem.Copy(binItem);
                 _PopulateControls(_originalBinItem);
             }
@@ -407,9 +437,8 @@ namespace Mss.Views
             BinItem binItem = _storageProxy.GetAt(_workingBinItem.NodeIndex);
             if (binItem.Different(_workingBinItem))
             {
-                NotifyUser("The current Item was edited externally. The new data is displayed.");
+                NotifyUser("Edited externally. The new data is displayed.");
                 _originalBinItem.Copy(binItem);
-                //                _workingBinItem.Copy(_originalBinItem);
                 _PopulateControls(_originalBinItem);
             }
         }
@@ -681,7 +710,7 @@ namespace Mss.Views
                 : _workingBinItem.BinSize.ToText();
             _lblBinStatus.Text = _workingBinItem.BinStatus.ToText();
             _chkAudit.Checked = _workingBinItem.Audit;
-            //             _lblAuditAttempts.Text = _workingBinItem.AuditAttempts.ToString();
+//             _lblAuditAttempts.Text = _workingBinItem.AuditAttempts.ToString();
             _cmbBinStatus.SelectEnumItem(_workingBinItem.BinStatus);
             if (_workingBinItem.StoredOn > Constant.BeginningOfTime)
             {
@@ -973,7 +1002,7 @@ namespace Mss.Views
 
         private void _NavigatorBtnClearBin_Click(object sender, EventArgs e)
         {
-            using (StorageEmptyBinForm form = new StorageEmptyBinForm())
+            using (StorageClearBinForm form = new StorageClearBinForm(_originalBinItem.LocationText))
             {
                 if (form.ShowDialog() == DialogResult.OK)
                 {
@@ -989,12 +1018,26 @@ namespace Mss.Views
 
         private void _LblBinNumber_DoubleClick(object sender, EventArgs e)
         {
+//             if (CanSwitchToView(Constant.AdminStorageViewName))
+//             {
+//                 SetViewMessage(
+//                     Constant.StorageViewInitialNodeIndexMessageName,
+//                     _originalBinItem.NodeIndex);
+//                 SwitchToView(Constant.AdminStorageViewName);
+//             }
             if (CanSwitchToView(Constant.AdminStorageViewName))
             {
-                SetViewMessage(
-                    Constant.StorageViewInitialNodeIndexMessageName,
-                    _originalBinItem.NodeIndex);
-                SwitchToView(Constant.AdminStorageViewName);
+                using (XDataItemEditorForm<BinItem> editForm = new XDataItemEditorForm<BinItem>())
+                {
+                    editForm.Initialize(
+                        "Bin Item Editor",
+                        _workingBinItem);
+                    if (editForm.ShowDialog(this) == DialogResult.OK)
+                    {
+                        _workingBinItem = XDataItem.Clone(editForm.EditedDataItem);
+                        _SaveItem();
+                    }
+                }
             }
         }
         private void _BtnGoToBin_Click(object sender, EventArgs e)
@@ -1032,7 +1075,7 @@ namespace Mss.Views
         private void _NavigatorBtnFillBin_Click(object sender, EventArgs e)
         {
             using (QuickBinFillForm form = new QuickBinFillForm(
-                "Fill Bin",
+                _originalBinItem.LocationText,
                 _originalBinItem.BinSize == BinSize.Small))
             {
                 if (form.ShowDialog(this) == DialogResult.OK)
@@ -1257,33 +1300,33 @@ namespace Mss.Views
 
         private void _LblBinNumber_Click(object sender, EventArgs e)
         {
-            if (CanSwitchToView(Constant.AdminStorageViewName))
-            {
-//                 int nodeIndex = _workingBinItem.NodeIndex;
-                BinItem editGridItem = XDataItem.Clone(_workingBinItem);
-                XDataItemEditorForm<BinItem> editForm = new XDataItemEditorForm<BinItem>();
-                editForm.Initialize(
-                    "Bin Item Editor",
-                    editGridItem);
-                if (editForm.ShowDialog(this) == DialogResult.OK)
-                {
-                    editGridItem = editForm.EditedDataItem;
-                    _PopulateControls(editGridItem);
-//                     _workingBinItem.NodeIndex = nodeIndex;
-                    _SaveItem();
-//                     BinItem editedItem = editForm.EditedDataItem;
-//                     if (!_storageProxy.SafeSetAt(
-//                         binItem.NodeIndex,
-//                         editForm.OriginalDataItem,
-//                         ref editedItem))
-//                     {
-//                         MessageBox.Show(
-//                             this,
-//                             "Edit failed because the original Bin Item was stale.",
-//                             "Edit Failed");
-//                     }
-                }
-            }
+//             if (CanSwitchToView(Constant.AdminStorageViewName))
+//             {
+// //                 int nodeIndex = _workingBinItem.NodeIndex;
+//                 BinItem editGridItem = XDataItem.Clone(_workingBinItem);
+//                 XDataItemEditorForm<BinItem> editForm = new XDataItemEditorForm<BinItem>();
+//                 editForm.Initialize(
+//                     "Bin Item Editor",
+//                     editGridItem);
+//                 if (editForm.ShowDialog(this) == DialogResult.OK)
+//                 {
+//                     editGridItem = editForm.EditedDataItem;
+//                     _PopulateControls(editGridItem);
+// //                     _workingBinItem.NodeIndex = nodeIndex;
+//                     _SaveItem();
+// //                     BinItem editedItem = editForm.EditedDataItem;
+// //                     if (!_storageProxy.SafeSetAt(
+// //                         binItem.NodeIndex,
+// //                         editForm.OriginalDataItem,
+// //                         ref editedItem))
+// //                     {
+// //                         MessageBox.Show(
+// //                             this,
+// //                             "Edit failed because the original Bin Item was stale.",
+// //                             "Edit Failed");
+// //                     }
+//                 }
+//             }
         }
 
         private void _EnableConvertButtons()
@@ -1940,7 +1983,7 @@ namespace Mss.Views
             _EnableConvertButtons();
         }
 
-        private void _lblComment_TextChanged(object sender, EventArgs e)
+        private void _LblComment_TextChanged(object sender, EventArgs e)
         {
             _lblCommentRemainingCharacters.Text = (Constant.CommentLength - _lblComment.Text.Length).ToString();
         }

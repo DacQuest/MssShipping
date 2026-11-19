@@ -198,7 +198,10 @@ namespace Mss.Operations
                     XMessageScopes.All);
             }
 
-            SystemSettings.DataItemChanged -= _SystemSettings_DataItemChanged;
+            if (SystemSettings != null)
+            {
+                SystemSettings.DataItemChanged -= _SystemSettings_DataItemChanged;
+            }
 
             base.DoStop();
         }
@@ -305,7 +308,7 @@ namespace Mss.Operations
             {
                 if (IsLoadPallet)
                 {
-                    DataLayer.RollBackLoadPick(PalletID, false);
+                    DataLayer.RollBackLoadPick(CurrentPallet.PalletID, false);
                     DataLayer.SetPitPallet(
                         Level,
                         CurrentPallet,
@@ -315,27 +318,27 @@ namespace Mss.Operations
                         XSystemEvent.Publish(
                             $"{Level.ToText()} Load Director",
                             XSystemEventLevel.Notification,
-                            $"Pallet {PalletID} was rejected by the operator on the {Level} Level");
+                            $"Pallet {CurrentPallet.PalletID} was rejected by the operator on the {Level} Level");
                     }
                 }
                 moveCommand = Constant.LoadDirectorMoveCommandRelease;
                 extendedState = IsStack
                     ? Level == Levels.Upper
-                        ? $"({Constant.PalletTypeStack})  Releasing Stack {PalletID} to Pallet Return"
-                        : $"({Constant.PalletTypeStack})  Releasing Stack {PalletID} to Purge"
+                        ? $"({Constant.PalletTypeStack})  Releasing Stack {CurrentPallet.PalletID} to Pallet Return"
+                        : $"({Constant.PalletTypeStack})  Releasing Stack {CurrentPallet.PalletID} to Purge"
                     : IsLoadPallet
-                        ? $"({Constant.PalletTypeRejected})  Releasing Rejected Load Pallet {PalletID}"
-                        : $"({Constant.PalletTypePurge})  Releasing Purge Pallet {PalletID}";
+                        ? $"({Constant.PalletTypeRejected})  Releasing Rejected Load Pallet {CurrentPallet.PalletID}"
+                        : $"({Constant.PalletTypePurge})  Releasing Purge Pallet {CurrentPallet.PalletID}";
             }
             else if (PalletAccepted)
             {
-                if (!DataLayer.TrySetPresequenced(PalletID, out string fault))
+                if (!DataLayer.TrySetPresequenced(CurrentPallet.PalletID, out string fault))
                 {
                     SetOperationFaulted(fault);
                     return false;
                 }
                 moveCommand = Constant.LoadDirectorMoveCommandRelease;
-                extendedState = $"({Constant.PalletTypeLoad})  Releasing Load Pallet {PalletID}";
+                extendedState = $"({Constant.PalletTypeLoad})  Releasing Load Pallet {CurrentPallet.PalletID}";
             }
             return moveCommand != Constant.NoMoveCommand;
         }

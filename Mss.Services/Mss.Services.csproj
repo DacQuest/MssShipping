@@ -38,6 +38,10 @@
     <Reference Include="DacQuest.DFX.Devices">
       <HintPath>..\..\..\..\..\DacQuest\Frameworks\DFX20\Source\DacQuest.DFX.Devices\bin\Debug\DacQuest.DFX.Devices.dll</HintPath>
     </Reference>
+    <Reference Include="DacQuest.DFX.Operations, Version=1.0.0.0, Culture=neutral, processorArchitecture=MSIL">
+      <SpecificVersion>False</SpecificVersion>
+      <HintPath>..\..\..\..\..\DacQuest\Frameworks\DFX20\Source\DacQuest.DFX.Operations\bin\Debug\DacQuest.DFX.Operations.dll</HintPath>
+    </Reference>
     <Reference Include="System" />
     <Reference Include="System.Core" />
     <Reference Include="System.Xml.Linq" />
@@ -56,6 +60,7 @@
     <Compile Include="CraneTelemetryPublisher.cs" />
     <Compile Include="MesInterfaceService.cs" />
     <Compile Include="MesInterfaceServiceParameterSetWrapper.cs" />
+    <Compile Include="OperationStateService.cs" />
     <Compile Include="PlcTagService.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="ShortageCalculatorService.cs" />
