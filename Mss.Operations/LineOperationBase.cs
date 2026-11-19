@@ -499,7 +499,11 @@ namespace Mss.Operations
 //                 if (CurrentState.Name == AwaitingMoveCommandConfirmationState
 //                     || CurrentState.Name == AwaitingMoveCompletedConfirmationState
 //                     || CurrentState.Name == AwaitingMoveCompletedState)
-                if (CurrentState.Name == AwaitingMoveCompletedState)
+                if (CurrentState.Name == AwaitingMoveCompletedState
+                    && (MoveCompleted
+                        || (CurrentPallet != null
+                            && CurrentPallet.PalletID.ValidPalletID()
+                            && PalletID != CurrentPallet.PalletID)))
                 {
                     RunCurrentStateHandler();
                 }
