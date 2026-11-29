@@ -85,6 +85,10 @@ Verified against the code at aca27d5.
   LAP, `TryAcceptLoad` sends the load to MES (`_SendLoadToMes`) inside `_LockAll`, as well as
   archiving it. `FaultOnInitFailure="false"` on all four label printers: an operation starts
   without a printer that is off, and `LoadDirector`'s print paths fault only on an actual print.
+- **Label printing failures (2026-11-28, ported from LapShipping audit S7):** `IplPrinterDriver.WriteHardwareTag`
+  throws (instead of logging and returning) when the label data has no definition name or the
+  definition isn't loaded, so the Load Director's print paths fault; `LabelPrinterTesterView` catches
+  and shows it. LAP's scan warning isn't ported: MSS doesn't verify label scans.
 - **Manual release (2026-11-28, ported from LapShipping audit S2):** `TryReleaseBroadcast` refuses
   a count larger than the target slug's open positions before changing anything. Unlike LAP's,
   MSS's `Slug.WaitingCount` is 0 for a cleared slug (positions Invalid), so "open" is

@@ -153,21 +153,38 @@ namespace Mss.Views
 
         private void _BtnPrintShippingLabel_Click(object sender, EventArgs e)
         {
-            _ = _device.WriteTag(
-                Constant.LabelPrintCommandRoleName,
-                ShippingLabelFormatter.Format(_loadItem, "LH"));
+            _PrintTestLabel(ShippingLabelFormatter.Format(_loadItem, "LH"));
         }
 
         private void _BtnPrintLoadLabel_Click(object sender, EventArgs e)
         {
-            _ = _device.WriteTag(
-                Constant.LabelPrintCommandRoleName,
+            _PrintTestLabel(
                 LoadLabelFormatter.Format(
                     SlugLetter.A,
                     "07",
                     "1201",
                     "1232",
                     54));
+        }
+
+        // The driver throws when a label can't be printed (a missing definition, a closed
+        // connection), so show it instead of letting it reach the view (ported from
+        // LapShipping audit S7).
+        private void _PrintTestLabel(XLabelDataPairs labelData)
+        {
+            try
+            {
+                _ = _device.WriteTag(Constant.LabelPrintCommandRoleName, labelData);
+            }
+            catch (Exception x)
+            {
+                x.PublishSystemEvent("Label Printer Tester");
+                _ = MessageBox.Show(
+                    $"Failed to print the test label: {x.Message}",
+                    "ERROR",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+            }
         }
 
         //protected override void AutoSubscribe()

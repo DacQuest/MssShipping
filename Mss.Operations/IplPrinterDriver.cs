@@ -53,25 +53,19 @@ namespace Mss.Operations
 
         public override void WriteHardwareTag(string hardwareTagName, object tagValue)
         {
+            // Throw rather than log and return (ported from LapShipping audit S7): a print that
+            // can't happen must fail the caller, which faults, instead of looking like it printed.
+            // The Load Director's print paths catch it and publish it.
             XLabelDataPairs dataPairs = tagValue as XLabelDataPairs;
             if (!dataPairs.GetLabelDefinitionName(out string labelDefinitionName))
             {
-                XSystemEvent.Publish(
-                    OwnerDevice.DeviceName,
-                    XSystemEventLevel.Error,
-                    "Label Data missing LabelDefinitionName value");
-                return;
+                throw new InvalidOperationException(
+                    $"{OwnerDevice.DeviceName}: Label Data missing LabelDefinitionName value");
             }
-            IplDefinitionInfo info;
-            if (!_definitions.TryGetValue(labelDefinitionName, out info))
+            if (!_definitions.TryGetValue(labelDefinitionName, out IplDefinitionInfo info))
             {
-                XSystemEvent.Publish(
-                    OwnerDevice.DeviceName,
-                    XSystemEventLevel.Error,
-                    string.Format(
-                        "Label Definition not found: {0}",
-                        labelDefinitionName));
-                return;
+                throw new InvalidOperationException(
+                    $"{OwnerDevice.DeviceName}: Label Definition not found: {labelDefinitionName}. Check that the label file is in the Labels folder.");
             }
             StringBuilder definition = new StringBuilder(info.DataDefinition);
             foreach (KeyValuePair<string, string> pair in dataPairs)
