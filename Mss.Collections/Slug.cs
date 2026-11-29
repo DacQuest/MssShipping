@@ -229,6 +229,37 @@ namespace Mss.Collections
             }
         }
 
+        /// <summary>
+        /// True when an operator has closed the load and not reopened it.
+        /// </summary>
+        public bool Closed
+        {
+            get
+            {
+                _ = Lock();
+                try
+                {
+                    return IsClosedLoad(this);
+                }
+                finally
+                {
+                    Unlock();
+                }
+            }
+        }
+
+        /// <summary>
+        /// A load is closed when it isn't cleared and any position is Invalid. A cleared slug is
+        /// all Invalid, the first release sets every position it doesn't fill to Waiting, and
+        /// only Close sets positions back to Invalid (Reopen returns them to Waiting).
+        /// </summary>
+        public static bool IsClosedLoad(IEnumerable<LoadItem> loadItems)
+        {
+            List<LoadItem> items = loadItems.ToList();
+            return items.Any(l => l.IsInvalid)
+                && !items.All(l => l.IsInvalid);
+        }
+
         public int FirstWaitingNodeIndex
         {
             get

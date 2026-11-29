@@ -856,14 +856,7 @@ namespace Mss.Data
 
                 if (slug.LoadDone)
                 {
-                    if (slug.SlugLetter == SlugLetter.A)
-                    {
-                        _systemSettings.SlugALoadCompletedOn = DateTime.Now;
-                    }
-                    else
-                    {
-                        _systemSettings.SlugBLoadCompletedOn = DateTime.Now;
-                    }
+                    _SetLoadCompletedOn(slug.SlugLetter);
                 }
 
                 fault = string.Empty;
@@ -872,6 +865,19 @@ namespace Mss.Data
             finally
             {
                 _UnlockAll();
+            }
+        }
+
+        // Must be called from within _LockAll()
+        private void _SetLoadCompletedOn(SlugLetter slugLetter)
+        {
+            if (slugLetter == SlugLetter.A)
+            {
+                _systemSettings.SlugALoadCompletedOn = DateTime.Now;
+            }
+            else
+            {
+                _systemSettings.SlugBLoadCompletedOn = DateTime.Now;
             }
         }
 
@@ -3472,6 +3478,16 @@ namespace Mss.Data
                     return false;
                 }
 
+                // A closed load is never auto-accepted (Jon, 2026-11-28): closing is a human
+                // decision and must be followed by one, a manual Accept or a Reopen, because an
+                // accepted load can't be taken back. TrailerLoad then waits in
+                // AwaitingLoadAccepted (ported from LapShipping audit S10).
+                if (_slugManager.TryGetSlugByLetter(slugLetter, out Slug slug)
+                    && slug.Closed)
+                {
+                    return false;
+                }
+
                 if (!TryAcceptLoad(
                     slugLetter,
                     trailerNumber,
@@ -4373,6 +4389,14 @@ namespace Mss.Data
                 }
                 else
                 {
+                    // A load can be closed only while positions are still Waiting; a
+                    // done (or cleared) load has none. The view enables Close only then;
+                    // this guards a stale view.
+                    if (slug.WaitingCount == 0)
+                    {
+                        error = $"Cannot close {slugLetter.SlugDisplayName()}: no positions are Waiting.";
+                        return false;
+                    }
                     for (int nodeIndex = 0; nodeIndex < Constant.LoadSize; nodeIndex++)
                     {
                         LoadItem loadItem = slug[nodeIndex];
@@ -4381,6 +4405,12 @@ namespace Mss.Data
                             loadItem.Status = LoadItemStatus.Invalid;
                         }
                         _ = slug.SetAt(loadItem.NodeIndex, loadItem);
+                    }
+                    // Closing finishes the load when every released position is
+                    // already Done; record the completion time as TrySetDone does.
+                    if (slug.LoadDone)
+                    {
+                        _SetLoadCompletedOn(slug.SlugLetter);
                     }
                 }
                 slug.Touch();

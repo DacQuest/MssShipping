@@ -93,6 +93,16 @@ Verified against the code at aca27d5.
   a count larger than the target slug's open positions before changing anything. Unlike LAP's,
   MSS's `Slug.WaitingCount` is 0 for a cleared slug (positions Invalid), so "open" is
   `Cleared ? LoadSize : WaitingCount`, matching `_ReleaseBroadcast`.
+- **Close Load (2026-11-28, ported from LapShipping audit S10):** `TryCloseLoad` refuses a Close
+  when the slug has no Waiting positions (a done or cleared load); `SlugProxy.CanCloseLoad`
+  already enabled Close only then. When closing finishes the load, the slug's
+  `SlugALoadCompletedOn`/`SlugBLoadCompletedOn` is set through `_SetLoadCompletedOn`, shared
+  with `TrySetDone`. Closing is a human decision and must be followed by one, a manual Accept
+  or a Reopen (Jon), so `TryAutoAcceptLoad` skips a closed load (`Slug.Closed`: not cleared
+  and any position Invalid; only Close makes Invalid positions, because the first release
+  sets every unfilled position to Waiting). `TrailerLoad` auto-accepts from the PLC
+  level-completed tags, so with a closed load it waits in `AwaitingLoadAccepted`. A load closed
+  and then reopened may also need a manual Accept, if `TrailerLoad` moved on meanwhile.
 
 ## Keeping this file fresh
 Update this file in the same session whenever source changes alter the facts above **or** your
