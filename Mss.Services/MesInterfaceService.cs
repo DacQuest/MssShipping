@@ -290,12 +290,19 @@ namespace Mss.Services
 
         private void _ProcessPalletStatusChanges()
         {
-            if (MesInterface.TryFetchPendingStatusChangeRequests(
-                out IEnumerable<StatusChangeQueue> pendingRequests))
-            {
-                DataLayer.ProcessStatusChangeRequests(pendingRequests);
-                _ = MesInterface.UpdateProcessedStatusChangeRequests(pendingRequests);
-            }
+            // Unguarded, one throw here halted the whole service: broadcast, hold-code and
+            // status-change polling all stopped (audit S1, missed in the first port).
+            _ = Utils.TryRun(
+                $"{ConfigurationItem.Name}.{nameof(_ProcessPalletStatusChanges)}",
+                () =>
+                {
+                    if (MesInterface.TryFetchPendingStatusChangeRequests(
+                        out IEnumerable<StatusChangeQueue> pendingRequests))
+                    {
+                        DataLayer.ProcessStatusChangeRequests(pendingRequests);
+                        _ = MesInterface.UpdateProcessedStatusChangeRequests(pendingRequests);
+                    }
+                });
         }
 
         private void _StartBroadcastCoverageTimer()

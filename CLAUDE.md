@@ -70,6 +70,10 @@ Verified against the code at aca27d5.
   handler already had a try/catch), ShortageCalculatorService, the MES coverage timer,
   TrailerLoad's Accept and reprint, and LoadDirector's two label requests. Operation tag and
   timer handlers are still unguarded.
+- **Orphan status-change row (2026-11-28, ported from LapShipping audit B7):** a `SHIP_StatusChangeQueue`
+  row with no `SHIP_StatusChange` detail gets an Error and is skipped, so it is written back and not
+  fetched again. `_ProcessPalletStatusChanges` now runs through `Utils.TryRun`; before, that throw
+  halted MesInterfaceService.
 - **Manual release (2026-11-28, ported from LapShipping audit S2):** `TryReleaseBroadcast` refuses
   a count larger than the target slug's open positions before changing anything. Unlike LAP's,
   MSS's `Slug.WaitingCount` is 0 for a cleared slug (positions Invalid), so "open" is

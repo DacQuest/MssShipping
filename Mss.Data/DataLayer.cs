@@ -4881,6 +4881,22 @@ namespace Mss.Data
                 foreach (StatusChangeQueue entry in palletStatusChangeQueueEntries)
                 {
                     StatusChange statusChange = entry.StatusChange;
+                    if (statusChange == null)
+                    {
+                        // The queue is read with a LEFT JOIN, so a queue row with no
+                        // SHIP_StatusChange row arrives here with no detail. Mark it with an
+                        // error so it is written back and not fetched again (the read skips
+                        // rows with an Error), instead of throwing and stalling every change.
+                        // Ported from LapShipping audit B7.
+                        entry.Processed = false;
+                        entry.ProcessedOn = DateTime.Now;
+                        entry.Error = $"No SHIP_StatusChange row for ChangeID {entry.ChangeID}.";
+                        XSystemEvent.Publish(
+                            Constant.PalletStatusChangeEventContext,
+                            XSystemEventLevel.Error,
+                            $"StatusChangeQueue Entry QueueID {entry.QueueID}: {entry.Error} Queue Entry not processed.");
+                        continue;
+                    }
                     if (_ChangeStoragePalletStatus(statusChange, out string error)
                         || _ChangePitPalletStatus(Levels.Upper, statusChange, out error)
                         || _ChangePitPalletStatus(Levels.Lower, statusChange, out error)
