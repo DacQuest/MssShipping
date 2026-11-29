@@ -80,6 +80,11 @@ Verified against the code at aca27d5.
   conveyor location faults (`LocationToNodeIndex` gives a negative index for conveyors: out of range
   on Crane 1, another crane's bin on Cranes 2-4); a -3 on a Store remembers that level's inbound
   pallet ID and skips Stores from that level until the conveyor reports a different ID or none.
+- **SQL connect timeout and printers (2026-11-28, ported from LapShipping S3, S5):** `Connect Timeout=5`
+  on the Dev and Live mirror, archive and MES connection strings. MES is included because, unlike
+  LAP, `TryAcceptLoad` sends the load to MES (`_SendLoadToMes`) inside `_LockAll`, as well as
+  archiving it. `FaultOnInitFailure="false"` on all four label printers: an operation starts
+  without a printer that is off, and `LoadDirector`'s print paths fault only on an actual print.
 - **Manual release (2026-11-28, ported from LapShipping audit S2):** `TryReleaseBroadcast` refuses
   a count larger than the target slug's open positions before changing anything. Unlike LAP's,
   MSS's `Slug.WaitingCount` is 0 for a cleared slug (positions Invalid), so "open" is
