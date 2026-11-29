@@ -54,6 +54,12 @@ namespace Mss.Operations
         private CraneParameterSetWrapper _parameters;
         private bool _startup = true;
         private Levels _previousStoreLevel = Levels.None;
+
+        // The inbound pallet ID a Store GET found missing (-3) at each level. Stores from that
+        // level wait until the conveyor reports a different pallet ID or none, instead of
+        // retrying the same empty GET at once (ported from LapShipping f7b9064).
+        private string _lowerInboundEmptyPalletID = string.Empty;
+        private string _upperInboundEmptyPalletID = string.Empty;
         private Levels _purgeLevel = Levels.None;
 
         public OperationCode OperationCode
@@ -1104,6 +1110,17 @@ namespace Mss.Operations
                 TelemetrySetAwaitingCraneAutoState();
                 return;
             }
+            // A command sent with the deck occupied is a PUT (PLC spec), so a pallet left on the
+            // deck (a pick abandoned through SemiAuto, say) would be put wherever the GET chose.
+            // Recover it through the start-up path instead, before the clean-up below would roll
+            // back its Picking position (ported from LapShipping audit S6). DoRewind re-reads both
+            // tags, so an empty deck comes straight back here.
+            if (PalletOnCrane || ValidPalletID)
+            {
+                _startup = true;
+                SetRewind();
+                return;
+            }
             DataLayer.CleanUpAllocatedBins(CraneNumber);
             if (DoAwaitingGetTask(out int getCommand, out string extendedState))
             {
@@ -1231,8 +1248,8 @@ namespace Mss.Operations
             getCommand = Constant.NoCraneCommand;
             extendedState = string.Empty;
             fault = string.Empty;
-            if (!LowerInboundPalletID.ValidPalletID()
-                && !UpperInboundPalletID.ValidPalletID())
+            if (!_HasStorablePallet(Levels.Lower)
+                && !_HasStorablePallet(Levels.Upper))
             {
                 return false;
             }
@@ -1277,7 +1294,7 @@ namespace Mss.Operations
             // Pallet is guaranteed to be at one of the Inbound Levels
             if (_previousStoreLevel == Levels.Lower )
             {
-                if (UpperInboundPalletID.ValidPalletID())
+                if (_HasStorablePallet(Levels.Upper))
                 {
                     inboundPalletID = UpperInboundPalletID;
                     level = Levels.Upper;
@@ -1292,7 +1309,7 @@ namespace Mss.Operations
             }
             else
             {
-                if (LowerInboundPalletID.ValidPalletID())
+                if (_HasStorablePallet(Levels.Lower))
                 {
                     inboundPalletID = LowerInboundPalletID;
                     level = Levels.Lower;
@@ -1306,6 +1323,25 @@ namespace Mss.Operations
                 }
             }
         }
+
+        // A level's inbound pallet can be stored: it has a valid pallet ID, and not the one a
+        // Store GET just found missing there (-3).
+        private bool _HasStorablePallet(Levels level)
+        {
+            string inboundPalletID = level == Levels.Lower
+                ? LowerInboundPalletID
+                : UpperInboundPalletID;
+            string emptyPalletID = level == Levels.Lower
+                ? _lowerInboundEmptyPalletID
+                : _upperInboundEmptyPalletID;
+            return inboundPalletID.ValidPalletID() && inboundPalletID != emptyPalletID;
+        }
+
+        private bool _IsConveyorLocation(int location)
+            => location == LowerInboundLocation
+                || location == UpperInboundLocation
+                || location == LowerOutboundLocation
+                || location == UpperOutboundLocation;
 
         protected bool TryAuditPick(
             out int getCommand,
@@ -1448,6 +1484,17 @@ namespace Mss.Operations
                     PalletEvent.InvalidLocationError,
                     GetCommand);
 
+                // A conveyor isn't a storage bin: LocationToNodeIndex gives a negative index for it
+                // (out of range on Crane 1, another crane's bin on Cranes 2 to 4), so fault instead
+                // of disabling a bin (ported from LapShipping f7b9064).
+                if (_IsConveyorLocation(GetCommand))
+                {
+                    int conveyorLocation = GetCommand;
+                    ClearGetLocationError();
+                    TelemetrySetCraneFaulted($"Crane reported Invalid Location for conveyor location {conveyorLocation}. Check the PLC.");
+                    return;
+                }
+
                 XSystemEvent.Publish(
                     CraneNumber.ToText(),
                     XSystemEventLevel.Error,
@@ -1480,10 +1527,21 @@ namespace Mss.Operations
                         DataLayer.ClearStorageBinByLocation(GetCommand);
                         break;
                     case CraneFunction.Store:
+                        string emptyLevel;
+                        if (GetCommand == LowerInboundLocation)
+                        {
+                            _lowerInboundEmptyPalletID = LowerInboundPalletID;
+                            emptyLevel = Levels.Lower.ToText();
+                        }
+                        else
+                        {
+                            _upperInboundEmptyPalletID = UpperInboundPalletID;
+                            emptyLevel = Levels.Upper.ToText();
+                        }
                         XSystemEvent.Publish(
                             CraneNumber.ToText(),
                             XSystemEventLevel.Warning,
-                            $"Received Location Empty Error for '{CurrentCraneFunction.ToText()}' Crane Operation. Rewinding Operation.");
+                            $"Received Location Empty Error for '{CurrentCraneFunction.ToText()}' Crane Operation. Rewinding Operation. No Stores from the {emptyLevel} Inbound until it reports a different pallet.");
                         break;
                     case CraneFunction.None:
                     default:
@@ -1512,6 +1570,16 @@ namespace Mss.Operations
                 {
                     TelemetrySetCurrentState(AssigningPutTaskState);
                 }
+            }
+            else if (CraneCommand < Constant.NoCraneCommand)
+            {
+                // A reply with no meaning for a GET (-2 Location Full, or an unknown code). Nothing
+                // else would wake this state again, so fault instead of waiting for ever (ported
+                // from LapShipping audit S6).
+                int response = CraneCommand;
+                int location = GetCommand;
+                ClearGetLocationError();
+                TelemetrySetCraneFaulted($"Unexpected crane response {response} while waiting for a GET from location {location}");
             }
         }
 
@@ -1819,6 +1887,14 @@ namespace Mss.Operations
                     PalletEvent.InvalidLocationError,
                     PutCommand);
 
+                if (_IsConveyorLocation(PutCommand))
+                {
+                    int conveyorLocation = PutCommand;
+                    ClearPutLocationError();
+                    TelemetrySetCraneFaulted($"Crane reported Invalid Location for conveyor location {conveyorLocation}. Check the PLC.");
+                    return;
+                }
+
                 XSystemEvent.Publish(
                     CraneNumber.ToText(),
                     XSystemEventLevel.Error,
@@ -1868,6 +1944,16 @@ namespace Mss.Operations
 
                 DoPutCompleted();
                 SetRewind();
+            }
+            else if (CraneCommand < Constant.NoCraneCommand)
+            {
+                // A reply with no meaning for a PUT (-3 Location Empty, or an unknown code). Nothing
+                // else would wake this state again, so fault instead of waiting for ever (ported
+                // from LapShipping audit S6).
+                int response = CraneCommand;
+                int location = PutCommand;
+                ClearPutLocationError();
+                TelemetrySetCraneFaulted($"Unexpected crane response {response} while waiting for a PUT to location {location}");
             }
         }
 
@@ -2066,6 +2152,10 @@ namespace Mss.Operations
                     PublishFromCraneTelemetry("LowerInboundPalletID", inboundPalletID);
                 }
                 LowerInboundPalletID = inboundPalletID;
+                if (inboundPalletID != _lowerInboundEmptyPalletID)
+                {
+                    _lowerInboundEmptyPalletID = string.Empty;
+                }
                 if (CurrentState.Name == AwaitingGetTaskState)
                 {
                     RunCurrentStateHandler();
@@ -2082,6 +2172,10 @@ namespace Mss.Operations
                     PublishFromCraneTelemetry("UpperInboundPalletID", inboundPalletID);
                 }
                 UpperInboundPalletID = inboundPalletID;
+                if (inboundPalletID != _upperInboundEmptyPalletID)
+                {
+                    _upperInboundEmptyPalletID = string.Empty;
+                }
                 if (CurrentState.Name == AwaitingGetTaskState)
                 {
                     RunCurrentStateHandler();

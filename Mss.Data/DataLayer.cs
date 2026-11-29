@@ -1911,10 +1911,11 @@ namespace Mss.Data
             }
         }
 
-        // Called by the crane in AwaitingGetTask: in Auto with no pick in progress (a pick
-        // interrupted by a mode change resumes its own state; DoRewind leads here only after a
-        // finished or failed move, a start-up with an empty deck, or a pick abandoned through
-        // SemiAuto). A slug position is Picking only while its crane's GET runs or its pallet
+        // Called by the crane in AwaitingGetTask: in Auto with no pick in progress and an empty
+        // deck (a pick interrupted by a mode change resumes its own state; DoRewind leads here
+        // only after a finished or failed move, a start-up with an empty deck, or a pick
+        // abandoned through SemiAuto; a pallet still on the deck is sent to the start-up
+        // recovery first). A slug position is Picking only while its crane's GET runs or its pallet
         // is on the deck (DoPutCompleted sets Picked), so any still Picking for this crane is
         // left from a GET that never finished: a crane fault, a restart, a -4 reply or an
         // abandoned pick. Roll it back so the load can still complete, then take the crane's

@@ -74,6 +74,12 @@ Verified against the code at aca27d5.
   row with no `SHIP_StatusChange` detail gets an Error and is skipped, so it is written back and not
   fetched again. `_ProcessPalletStatusChanges` now runs through `Utils.TryRun`; before, that throw
   halted MesInterfaceService.
+- **Crane replies (2026-11-28, ported from LapShipping S6 and f7b9064):** any other negative reply
+  during a GET or PUT wait faults instead of waiting for ever; AwaitingGetTask sends a pallet still
+  on the deck to the start-up recovery instead of a GET (before `CleanUpAllocatedBins`); a -4 on a
+  conveyor location faults (`LocationToNodeIndex` gives a negative index for conveyors: out of range
+  on Crane 1, another crane's bin on Cranes 2-4); a -3 on a Store remembers that level's inbound
+  pallet ID and skips Stores from that level until the conveyor reports a different ID or none.
 - **Manual release (2026-11-28, ported from LapShipping audit S2):** `TryReleaseBroadcast` refuses
   a count larger than the target slug's open positions before changing anything. Unlike LAP's,
   MSS's `Slug.WaitingCount` is 0 for a cleared slug (positions Invalid), so "open" is
