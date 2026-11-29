@@ -1097,20 +1097,29 @@ namespace Mss.Operations
 
         private void _ProcessSemiAutoPut()
         {
-            if (CurrentPallet != null)
+            if (CurrentPallet == null)
             {
-                if (SemiAutoPutLocation != LowerOutboundLocation
-                    && SemiAutoPutLocation != UpperOutboundLocation)
-                {
-                    DataLayer.DoSemiAutoPutByLocation(CurrentPallet, SemiAutoPutLocation);
-                    DataLayer.RemovePitPallet(CurrentPallet.PalletID);
-                    SetRewind(500);
-                }
-                SemiAutoPutLocation = Constant.NoSemiAutoLocation;
-                ClearExtendedState(true);
-                CurrentPallet = null;
-                PublishStateDetails();
+                // The pallet came on board before this operation knew about it (started or
+                // rewound in Semi-Auto with a pallet on the crane), so there is nothing to record
+                // (ported from LapShipping f7b9064).
+                XSystemEvent.Publish(
+                    ConfigurationItem.Name,
+                    XSystemEventLevel.Warning,
+                    $"Semi-Auto PUT to location {SemiAutoPutLocation} completed for an unknown pallet. Storage was not updated; correct the location by hand.");
             }
+            else if (SemiAutoPutLocation != LowerOutboundLocation
+                && SemiAutoPutLocation != UpperOutboundLocation)
+            {
+                DataLayer.DoSemiAutoPutByLocation(CurrentPallet, SemiAutoPutLocation);
+                DataLayer.RemovePitPallet(CurrentPallet.PalletID);
+                SetRewind(500);
+            }
+            // Always reset: the tag handler ignores 0, so a location left set here would block
+            // every later Semi-Auto GET (SemiAutoGetCompleted needs no PUT location).
+            SemiAutoPutLocation = Constant.NoSemiAutoLocation;
+            ClearExtendedState(true);
+            CurrentPallet = null;
+            PublishStateDetails();
         }
 
         #endregion
