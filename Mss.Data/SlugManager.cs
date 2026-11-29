@@ -150,65 +150,10 @@ namespace Mss.Data
             SystemSettingsItem systemSettingsItem,
             out Slug primarySlug)
         {
-            Lock();
-            try
-            {
-                SlugPickPriority slugPickPriority = systemSettingsItem.SlugPickPriority;
-                if (slugPickPriority == SlugPickPriority.Balanced)
-                {
-                    return _GetBalancedPrimarySlug(out primarySlug);
-                }
-                bool slugAPicksToDo = _slugA.Any(l => l.Status == LoadItemStatus.Pickable)
-                    && (slugPickPriority == SlugPickPriority.SmallerLoadNumber
-                        || slugPickPriority == SlugPickPriority.SlugA
-                        || slugPickPriority == SlugPickPriority.SlugAOnly);
-                bool slugBPicksToDo = _slugB.Any(l => l.Status == LoadItemStatus.Pickable)
-                    && (slugPickPriority == SlugPickPriority.SmallerLoadNumber
-                        || slugPickPriority == SlugPickPriority.SlugB
-                        || slugPickPriority == SlugPickPriority.SlugBOnly);
-
-                primarySlug = null;
-                if (!slugAPicksToDo && !slugBPicksToDo)
-                {
-                    primarySlug = null;
-                }
-                else if (slugAPicksToDo && slugBPicksToDo)
-                {
-                    if (slugPickPriority == SlugPickPriority.SlugA
-                        || slugPickPriority == SlugPickPriority.SlugAOnly)
-                    {
-                        primarySlug = _slugA;
-                    }
-                    else if (slugPickPriority == SlugPickPriority.SlugB
-                        || slugPickPriority == SlugPickPriority.SlugBOnly)
-                    {
-                        primarySlug = _slugB;
-                    }
-                    else if (slugPickPriority == SlugPickPriority.SmallerLoadNumber)
-                    {
-                        int loadIDA = systemSettingsItem.SlugALoadNumber;
-                        int loadIDB = systemSettingsItem.SlugBLoadNumber;
-                        primarySlug = loadIDA < loadIDB ? _slugA : (Slug)_slugB;
-                    }
-                }
-                else if (slugAPicksToDo
-                    && !slugBPicksToDo
-                    && slugPickPriority != SlugPickPriority.SlugBOnly)
-                {
-                    primarySlug = _slugA;
-                }
-                else if (!slugAPicksToDo
-                    && slugPickPriority != SlugPickPriority.SlugAOnly
-                    && slugBPicksToDo)
-                {
-                    primarySlug = _slugB;
-                }
-                return primarySlug != null;
-            }
-            finally
-            {
-                Unlock();
-            }
+            return _TryGetPrimarySlug(
+                systemSettingsItem,
+                l => l.Status == LoadItemStatus.Pickable,
+                out primarySlug);
         }
 
         internal bool TryGetPrimarySlugForShortages(
@@ -231,6 +176,23 @@ namespace Mss.Data
             SystemSettingsItem systemSettingsItem,
             out Slug primarySlug)
         {
+            return _TryGetPrimarySlug(
+                systemSettingsItem,
+                l => l.Status == LoadItemStatus.Pending
+                    || l.Status == LoadItemStatus.Pickable,
+                out primarySlug);
+        }
+
+        /// <summary>
+        /// The slug to work on first. SlugAOnly / SlugBOnly never use the other slug. SlugA, SlugB
+        /// and SmallerLoadNumber only decide which slug goes first when both have work; when only
+        /// one slug has work, that slug is used.
+        /// </summary>
+        private bool _TryGetPrimarySlug(
+            SystemSettingsItem systemSettingsItem,
+            Func<LoadItem, bool> isWork,
+            out Slug primarySlug)
+        {
             Lock();
             try
             {
@@ -239,58 +201,40 @@ namespace Mss.Data
                 {
                     return _GetBalancedPrimarySlug(out primarySlug);
                 }
-                bool slugAPicksToDo = _slugA.Any(l => l.Status == LoadItemStatus.Pending
-                        || l.Status == LoadItemStatus.Pickable)
-                    && (slugPickPriority == SlugPickPriority.SmallerLoadNumber
-                        || slugPickPriority == SlugPickPriority.SlugA
-                        || slugPickPriority == SlugPickPriority.SlugAOnly);
-                bool slugBPicksToDo = _slugB.Any(l => l.Status == LoadItemStatus.Pending
-                        || l.Status == LoadItemStatus.Pickable)
-                    && (slugPickPriority == SlugPickPriority.SmallerLoadNumber
-                        || slugPickPriority == SlugPickPriority.SlugB
-                        || slugPickPriority == SlugPickPriority.SlugBOnly);
-
-                primarySlug = null;
-                if (!slugAPicksToDo && !slugBPicksToDo)
-                {
-                    primarySlug = null;
-                }
-                else if (slugAPicksToDo && slugBPicksToDo)
-                {
-                    if (slugPickPriority == SlugPickPriority.SlugA
-                        || slugPickPriority == SlugPickPriority.SlugAOnly)
-                    {
-                        primarySlug = _slugA;
-                    }
-                    else if (slugPickPriority == SlugPickPriority.SlugB
-                        || slugPickPriority == SlugPickPriority.SlugBOnly)
-                    {
-                        primarySlug = _slugB;
-                    }
-                    else if (slugPickPriority == SlugPickPriority.SmallerLoadNumber)
-                    {
-                        int loadIDA = systemSettingsItem.SlugALoadNumber;
-                        int loadIDB = systemSettingsItem.SlugBLoadNumber;
-                        primarySlug = loadIDA < loadIDB ? _slugA : (Slug)_slugB;
-                    }
-                }
-                else if (slugAPicksToDo
-                    && !slugBPicksToDo
-                    && slugPickPriority != SlugPickPriority.SlugBOnly)
-                {
-                    primarySlug = _slugA;
-                }
-                else if (!slugAPicksToDo
-                    && slugPickPriority != SlugPickPriority.SlugAOnly
-                    && slugBPicksToDo)
-                {
-                    primarySlug = _slugB;
-                }
+                bool slugAHasWork = slugPickPriority != SlugPickPriority.SlugBOnly
+                    && _slugA.Any(isWork);
+                bool slugBHasWork = slugPickPriority != SlugPickPriority.SlugAOnly
+                    && _slugB.Any(isWork);
+                primarySlug = slugAHasWork && slugBHasWork
+                    ? _GetPreferredSlug(systemSettingsItem)
+                    : slugAHasWork
+                        ? _slugA
+                        : slugBHasWork
+                            ? (Slug)_slugB
+                            : null;
                 return primarySlug != null;
             }
             finally
             {
                 Unlock();
+            }
+        }
+
+        /// <summary>
+        /// Which slug goes first when both have work (priority is SlugA, SlugB or SmallerLoadNumber).
+        /// </summary>
+        private Slug _GetPreferredSlug(SystemSettingsItem systemSettingsItem)
+        {
+            switch (systemSettingsItem.SlugPickPriority)
+            {
+                case SlugPickPriority.SlugA:
+                    return _slugA;
+                case SlugPickPriority.SlugB:
+                    return _slugB;
+                default:   // SmallerLoadNumber
+                    return systemSettingsItem.SlugALoadNumber < systemSettingsItem.SlugBLoadNumber
+                        ? _slugA
+                        : (Slug)_slugB;
             }
         }
 

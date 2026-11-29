@@ -54,7 +54,7 @@ namespace Mss.Common
 
         public const int MaxSkuLength = 50;
         public const int MaxBroadcastSkip = 100;
-        public const int MaxRotation = 9998;
+        public const int MaxRotation = 9999;
         public const int MaxPalletIDLength = 10;
         public const int PalletIDLength = 4;
         public const int CsnLength = 20;

@@ -121,6 +121,7 @@ namespace Mss.Operations
         private UpperRecircBuffer _upperRecirc;
         private SlugA _slugA;
         private SlugB _slugB;
+        private bool _restorePlcValuesOnRewind = false;
 
         protected DataLayer DataLayer
         {
@@ -311,25 +312,14 @@ namespace Mss.Operations
 
             ClearSoftwareFaultInPlc();
 
-            XTagData tagData = ReadPlc(LowerLevelCompletedRoleName);
-            if (tagData != null
-                && tagData.Quality == XTagQuality.Good
-                && tagData.TryGetTagValue(out bool completed))
-            {
-                LowerLevelCompleted = completed;
-            }
+            // Read in DoRewind: the rewind that follows DoStart resets the operation variables.
+            _restorePlcValuesOnRewind = true;
+
             StartPlcTagCapture(
                 LowerLevelCompletedRoleName,
                 _LowerLevelCompleted_TagChanged,
                 XTagDataCaptureUpdateMode.OnChange);
 
-            tagData = ReadPlc(UpperLevelCompletedRoleName);
-            if (tagData != null
-                && tagData.Quality == XTagQuality.Good
-                && tagData.TryGetTagValue(out completed))
-            {
-                UpperLevelCompleted = completed;
-            }
             StartPlcTagCapture(
                 UpperLevelCompletedRoleName,
                 _UpperLevelCompleted_TagChanged,
@@ -364,10 +354,19 @@ namespace Mss.Operations
         protected override void DoRewind()
         {
             ClearExtendedState(true);
+            bool plcValuesRestored = false;
+            if (_restorePlcValuesOnRewind)
+            {
+                _restorePlcValuesOnRewind = false;
+                plcValuesRestored = _TryRestorePlcValues();
+            }
             LoadAccepted = DataLayer.IsLoadLoadable(SlugLetter);
             if (LoadAccepted)
             {
-                _SendLoadTrailerCommand();
+                if (!plcValuesRestored || _IsLoadTrailerCommandNeeded())
+                {
+                    _SendLoadTrailerCommand();
+                }
                 SetCurrentState(AwaitingTrailerLoadedState);
             }
             else
@@ -375,6 +374,54 @@ namespace Mss.Operations
                 SetCurrentState(AwaitingLoadCompletedState);
             }
             base.DoRewind();
+        }
+
+        /// <summary>
+        /// After a start, restores what the PLC already holds: levels completed, trailer number and
+        /// the load trailer permissive, possibly set or cleared while the software was down. The
+        /// captures are OnChange, so a value that doesn't change never raises an event. Returns
+        /// true when the level-completed and permissive values were all read.
+        /// </summary>
+        private bool _TryRestorePlcValues()
+        {
+            bool lowerLevelRead = _TryReadPlcValue(LowerLevelCompletedRoleName, out bool lowerLevelCompleted);
+            if (lowerLevelRead)
+            {
+                LowerLevelCompleted = lowerLevelCompleted;
+            }
+            bool upperLevelRead = _TryReadPlcValue(UpperLevelCompletedRoleName, out bool upperLevelCompleted);
+            if (upperLevelRead)
+            {
+                UpperLevelCompleted = upperLevelCompleted;
+            }
+            bool permissiveRead = _TryReadPlcValue(Constant.TrailerLoadTrailerPermissiveName, out int loadTrailerPermissive);
+            if (permissiveRead)
+            {
+                LoadTrailerPermissive = loadTrailerPermissive;
+            }
+            if (_TryReadPlcValue(Constant.TrailerNumberRoleName, out string trailerNumber))
+            {
+                _SetTrailerNumber(trailerNumber);
+            }
+            return lowerLevelRead && upperLevelRead && permissiveRead;
+        }
+
+        /// <summary>
+        /// For an accepted load after a start: the command is needed only if the PLC isn't still
+        /// loading (permissive set) and hasn't loaded the trailer while the software was down
+        /// (level-completed tags cleared; AwaitingTrailerLoaded then finalizes the load).
+        /// </summary>
+        private bool _IsLoadTrailerCommandNeeded()
+            => LoadTrailerPermissive == Constant.NoMoveCommand
+                && LoadCompleted;
+
+        private bool _TryReadPlcValue<T>(string tagRoleName, out T value)
+        {
+            XTagData tagData = ReadPlc(tagRoleName);
+            value = default(T);
+            return tagData != null
+                && tagData.Quality == XTagQuality.Good
+                && tagData.TryGetTagValue(out value);
         }
 
         //==================================================================================
@@ -409,11 +456,7 @@ namespace Mss.Operations
         {
             if (e.TagData.TryGetTagValue(out string trailerNumber))
             {
-                TrailerNumber = !trailerNumber.ValidTrailerNumber()
-                    ? Constant.NoTrailerNumber
-                    : trailerNumber;
-
-                _PublishTrailerNumber();
+                _SetTrailerNumber(trailerNumber);
 
                 if (TrailerNumber.ValidTrailerNumber()
                     && CurrentState.Name == AwaitingTrailerNumberState)
@@ -421,6 +464,14 @@ namespace Mss.Operations
                     RunCurrentStateHandler();
                 }
             }
+        }
+
+        private void _SetTrailerNumber(string trailerNumber)
+        {
+            TrailerNumber = trailerNumber.ValidTrailerNumber()
+                ? trailerNumber
+                : Constant.NoTrailerNumber;
+            _PublishTrailerNumber();
         }
 
         private void _PublishTrailerNumber()

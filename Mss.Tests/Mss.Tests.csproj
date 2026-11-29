@@ -1,0 +1,33 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <RootNamespace>Mss.Tests</RootNamespace>
+    <AssemblyName>Mss.Tests</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="MSTest.TestAdapter" Version="3.6.4" />
+    <PackageReference Include="MSTest.TestFramework" Version="3.6.4" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Mss.Common\Mss.Common.csproj" />
+    <ProjectReference Include="..\Mss.Collections\Mss.Collections.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Same framework assemblies Mss.Collections builds against -->
+    <Reference Include="DacQuest.DFX.Core">
+      <HintPath>..\..\..\..\..\DacQuest\Frameworks\DFX20\Source\DacQuest.DFX.Core\bin\Debug\DacQuest.DFX.Core.dll</HintPath>
+    </Reference>
+    <Reference Include="DacQuest.DFX.UnitTestHelper">
+      <HintPath>..\..\..\..\..\DacQuest\Frameworks\DFX20\Source\DacQuest.DFX.UnitTestHelper\bin\Debug\DacQuest.DFX.UnitTestHelper.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+</Project>

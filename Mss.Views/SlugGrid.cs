@@ -42,7 +42,7 @@ namespace Mss.Views
         private bool _allowEditItem = false;
         private bool _allowRollback = false;
         private bool _showShortages = false;
-        private bool _showAtLoadDirector = false;
+//         private bool _showAtLoadDirector = false;
         private bool _allowInsertEmpty = false;
         private int _clickedLoadIndex = -1;
         private bool _flashInverted = false;

@@ -105,61 +105,71 @@ namespace Mss.Collections
                 BroadcastItem matchingRow1BroadcastItem = broadcastItems.SingleOrDefault(b => b.Csn == matchingRow1Csn);
                 if (matchingRow1BroadcastItem == null)
                 {
-                    BroadcastItem missingBroadcastItem = BroadcastItem.CreateMissingBroadcastItem(currentRotation);
-                    this[missingBroadcastItem.Csn] = missingBroadcastItem;
+                    _AddPlaceholderBroadcastItem(currentRotation);
                 }
             }
 
-            BroadcastItem broadcastItem;
             currentRotation++;
             while (currentRotation <= largestRotationReceived)
             {
-                IEnumerable<BroadcastItem> currentItems = broadcastItems
+                List<BroadcastItem> currentItems = broadcastItems
                     .Where(b => b.Sequence == currentRotation)
-                    .OrderBy(b => b.Csn);
-
-                int count = currentItems.Count();
-                if (count == 2)
-                {
-                    if (!currentItems.First().Csn.EndsWith(Constant.VehicleRow2CsnSuffix)
-                        || !currentItems.Last().Csn.EndsWith(Constant.VehicleRow1CsnSuffix))
-                    {
-                        foreach (BroadcastItem currentItem in currentItems)
-                        {
-                            _ = Remove(currentItem.Csn);
-                        }
-                        BroadcastItem missingBroadcastItem = BroadcastItem.CreateMissingBroadcastItem(currentRotation);
-                        this[missingBroadcastItem.Csn] = missingBroadcastItem;
-                    }
-                }
-                else if (count == 1)
-                {
-                    broadcastItem = currentItems.First();
-                    int vehicleRowCount = broadcastItem.VehicleRowCount;
-                    if (vehicleRowCount != 1
-                        || !broadcastItem.Csn.EndsWith(Constant.VehicleRow1CsnSuffix))
-                    {
-                        _ = Remove(broadcastItem.Csn);
-                        BroadcastItem missingBroadcastItem = BroadcastItem.CreateMissingBroadcastItem(currentRotation);
-                        this[missingBroadcastItem.Csn] = missingBroadcastItem;
-                    }
-                }
-                else if (count == 0)
-                {
-                    BroadcastItem missingBroadcastItem = BroadcastItem.CreateMissingBroadcastItem(currentRotation);
-                    this[missingBroadcastItem.Csn] = missingBroadcastItem;
-                }
-                else //too many
+                    .OrderBy(b => b.Csn)
+                    .ToList();
+                if (!_AreValidRotationItems(currentRotation, currentItems))
                 {
                     foreach (BroadcastItem currentItem in currentItems)
                     {
                         _ = Remove(currentItem.Csn);
                     }
-                    BroadcastItem missingBroadcastItem = BroadcastItem.CreateMissingBroadcastItem(currentRotation);
-                    this[missingBroadcastItem.Csn] = missingBroadcastItem;
+                    _AddPlaceholderBroadcastItem(currentRotation);
                 }
                 currentRotation++;
             }
+        }
+
+        /// <summary>
+        /// True when a rotation's items are a complete broadcast or a correct placeholder:
+        /// Row 2 (B) and Row 1 (F) for a two-row vehicle, Row 1 alone for a one-row vehicle,
+        /// or a single Row 1 Skip or Missing placeholder.
+        /// </summary>
+        private static bool _AreValidRotationItems(int rotation, List<BroadcastItem> items)
+        {
+            switch (items.Count)
+            {
+                case 1:
+                    return items[0].IsFrontBroadcast
+                        && (items[0].VehicleRowCount == 1
+                            || _IsValidPlaceholder(rotation, items[0]));
+                case 2:
+                    return items[0].IsBackBroadcast
+                        && items[1].IsFrontBroadcast;
+                default:
+                    return false;   // none, or too many
+            }
+        }
+
+        /// <summary>
+        /// A placeholder has no vehicle rows and is Skip or Missing. An auto-skip rotation
+        /// (x0000, or above MaxRotation) must be Skip; Ford never sends it.
+        /// </summary>
+        private static bool _IsValidPlaceholder(int rotation, BroadcastItem item)
+        {
+            return item.VehicleRowCount == 0
+                && (item.Status == BroadcastStatus.Skip
+                    || (item.Status == BroadcastStatus.Missing
+                        && !BroadcastItem.AutoSkipFromRotation(rotation)));
+        }
+
+        /// <summary>
+        /// Adds a Skip placeholder for an auto-skip rotation, otherwise a Missing placeholder.
+        /// </summary>
+        private void _AddPlaceholderBroadcastItem(int rotation)
+        {
+            BroadcastItem placeholder = BroadcastItem.AutoSkipFromRotation(rotation)
+                ? BroadcastItem.CreateSkipBroadcastItem(rotation)
+                : BroadcastItem.CreateMissingBroadcastItem(rotation);
+            this[placeholder.Csn] = placeholder;
         }
 
 //         private void _HandleMissingMatchingRow1Csn(string csn, string matchingRow1Csn)
