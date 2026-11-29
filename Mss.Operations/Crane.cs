@@ -868,6 +868,7 @@ namespace Mss.Operations
         protected virtual void RecoveringOnboardPalletStateHandler()
         {
             _startup = false;
+            int recoveredPutLocation = Constant.NoCraneCommand;
 
             if (!QueryMesPallet(PalletID, out PalletItem mesPalletItem, out string fault))
             {
@@ -908,6 +909,10 @@ namespace Mss.Operations
                         ? UpperInboundLocation
                         : binItem.Location;
                     CurrentPallet = binItem.Pallet;
+                    if (binItem.BinStatus == BinStatus.PutAllocated)
+                    {
+                        recoveredPutLocation = binItem.Location;
+                    }
                 }
                 ClearCraneFault();
                 CurrentCraneFunction = craneFunction;
@@ -926,6 +931,19 @@ namespace Mss.Operations
                 CurrentPallet,
                 OperationCode,
                 PalletEvent.RecoveringPalletOnStartUp);
+
+            // The pallet's bin is already PutAllocated to it: send the PUT to that bin, as LAP
+            // does (ported from LapShipping audit B9). Assigning a new PUT instead left the
+            // allocated bin behind, holding the pallet's data, until CleanUpAllocatedBins took
+            // it offline for audit.
+            if (recoveredPutLocation != Constant.NoCraneCommand)
+            {
+                TelemetrySetCurrentState(
+                    AwaitingPutCompletedState,
+                    $"(RECOVERED)  Putting Pallet {CurrentPallet.PalletID} to {recoveredPutLocation}");
+                SendPutCommand(recoveredPutLocation);
+                return;
+            }
 
             if (DoGetCompleted())
             {

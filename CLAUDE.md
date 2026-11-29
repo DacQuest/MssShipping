@@ -93,6 +93,11 @@ Verified against the code at aca27d5.
   a count larger than the target slug's open positions before changing anything. Unlike LAP's,
   MSS's `Slug.WaitingCount` is 0 for a cleared slug (positions Invalid), so "open" is
   `Cleared ? LoadSize : WaitingCount`, matching `_ReleaseBroadcast`.
+- **Recovered PUT (2026-11-28, ported from LapShipping audit B9):** on start-up recovery of a
+  pallet on the deck whose bin is PutAllocated, `RecoveringOnboardPalletStateHandler` sends the
+  PUT to that bin and waits in AwaitingPutCompleted, as LAP does. It used to go through
+  `DoGetCompleted`/AssigningPutTask, which allocated a new bin and left the allocated one holding
+  the pallet's data until `CleanUpAllocatedBins` took it offline for audit.
 - **Close Load (2026-11-28, ported from LapShipping audit S10):** `TryCloseLoad` refuses a Close
   when the slug has no Waiting positions (a done or cleared load); `SlugProxy.CanCloseLoad`
   already enabled Close only then. When closing finishes the load, the slug's
