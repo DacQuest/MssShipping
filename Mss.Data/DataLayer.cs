@@ -4461,6 +4461,20 @@ namespace Mss.Data
                     return false;
                 }
 
+                // The view chose the count from what it saw when the dialog opened; positions
+                // may have stopped waiting since. Releasing more than are open would throw part
+                // way through (FirstWaitingNodeIndex, or past the end of the slug), after some
+                // positions were already set Pending and their broadcast Shipped. A cleared slug
+                // is fully open (its positions are Invalid, not Waiting), as in _ReleaseBroadcast.
+                int openCount = targetSlug.Cleared
+                    ? Constant.LoadSize
+                    : targetSlug.WaitingCount;
+                if (countToRelease > openCount)
+                {
+                    error = $"Unable to release {countToRelease} Broadcast Records. Only {openCount} positions are waiting on {slugLetter.SlugDisplayName()}.";
+                    return false;
+                }
+
                 List<BroadcastItem> releasableBroadcastItems = _broadcast.GetReleasableItems(
                     _systemSettings.LastCsnReleased,
                     _systemSettings.LargestRotationReceived)
@@ -4486,6 +4500,9 @@ namespace Mss.Data
                             XSystemEventLevel.Error,
                             "Failed to Release Broadcast: " + error);
                     }
+                    // Was falling through to return true, so CommandService published the
+                    // operator's "released" event for a release that did not happen.
+                    return false;
                 }
                 else
                 {

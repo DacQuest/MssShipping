@@ -63,6 +63,17 @@ Verified against the code at aca27d5.
 - **Stuck Picking (2026-11-28, ported from LapShipping audit B8):** `DataLayer.CleanUpAllocatedBins`
   (called in the crane's AwaitingGetTask) rolls back any slug position still Picking on that
   crane, on either slug, before taking its allocated bins offline.
+- **Handler guards (2026-11-28, ported from LapShipping audit S1):** DFX catches nothing thrown by a
+  message, timer or tag handler, so one exception halts the service thread. `Utils.TryRun` /
+  `Utils.RunCommand` (Mss.Common, tested in `UtilsTests`) log it instead and, for commands, still
+  answer the view. Used by every CommandService command, PlcTagService's tag update (its write
+  handler already had a try/catch), ShortageCalculatorService, the MES coverage timer,
+  TrailerLoad's Accept and reprint, and LoadDirector's two label requests. Operation tag and
+  timer handlers are still unguarded.
+- **Manual release (2026-11-28, ported from LapShipping audit S2):** `TryReleaseBroadcast` refuses
+  a count larger than the target slug's open positions before changing anything. Unlike LAP's,
+  MSS's `Slug.WaitingCount` is 0 for a cleared slug (positions Invalid), so "open" is
+  `Cleared ? LoadSize : WaitingCount`, matching `_ReleaseBroadcast`.
 
 ## Keeping this file fresh
 Update this file in the same session whenever source changes alter the facts above **or** your

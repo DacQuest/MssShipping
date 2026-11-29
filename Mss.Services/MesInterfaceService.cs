@@ -327,7 +327,9 @@ namespace Mss.Services
 
         private void _UpdateBroadcastCoverage()
         {
-            DataLayer.WriteBroadcastCoverage();
+            _ = Utils.TryRun(
+                $"{ConfigurationItem.Name}.{nameof(_UpdateBroadcastCoverage)}",
+                () => DataLayer.WriteBroadcastCoverage());
         }
 
 

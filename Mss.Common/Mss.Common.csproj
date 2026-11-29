@@ -82,6 +82,7 @@
     <Compile Include="PrintLabelMessageData.cs" />
     <Compile Include="RollbackLoadItemMessageData.cs" />
     <Compile Include="SkuCountByStatus.cs" />
+    <Compile Include="TryCommand.cs" />
     <Compile Include="Utils.cs" />
     <Compile Include="VehicleRow.cs" />
   </ItemGroup>

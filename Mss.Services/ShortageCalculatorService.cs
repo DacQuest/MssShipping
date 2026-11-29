@@ -124,7 +124,7 @@ namespace Mss.Services
 
         private void _CalculateShortages()
         {
-            _dataLayer.CalculateShortages();
+            _ = Utils.TryRun(ConfigurationItem.Name, () => _dataLayer.CalculateShortages());
         }
 
         //public override bool CanStop => true;

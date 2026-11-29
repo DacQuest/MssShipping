@@ -418,10 +418,14 @@ namespace Mss.Operations
 
         #region Label Printing
 
+        // Both label requests run on this operation's service thread: a throw would halt it.
         private void _PrintLoadLabelRequest_OnMessage(object sender, XMessageEventArgs e)
         {
-            PrintLabelMessageData md = (PrintLabelMessageData)e.MessageData;
+            _ = Utils.TryRun(ConfigurationItem.Name, () => _PrintRequestedLoadLabel((PrintLabelMessageData)e.MessageData));
+        }
 
+        private void _PrintRequestedLoadLabel(PrintLabelMessageData md)
+        {
             if (!_PrintLoadLabel(
                 md.SlugLetter,
                 md.TrailerNumber,
@@ -435,8 +439,11 @@ namespace Mss.Operations
         }
         private void _ReprintShippingLabelRequest_OnMessage(object sender, XMessageEventArgs e)
         {
-            PrintLabelMessageData md = (PrintLabelMessageData)e.MessageData;
+            _ = Utils.TryRun(ConfigurationItem.Name, () => _ReprintShippingLabel((PrintLabelMessageData)e.MessageData));
+        }
 
+        private void _ReprintShippingLabel(PrintLabelMessageData md)
+        {
             if (md.SlugLevel != Level)
             {
                 return; // wrong level

@@ -180,8 +180,11 @@ namespace Mss.Operations
             object sender,
             XMessageEventArgs e)
         {
-            PrintLabelMessageData md = (PrintLabelMessageData)e.MessageData;
+            _ = Utils.TryRun(ConfigurationItem.Name, () => _ReprintLoadLabel((PrintLabelMessageData)e.MessageData));
+        }
 
+        private void _ReprintLoadLabel(PrintLabelMessageData md)
+        {
             if (md.SlugLetter != SlugLetter)
             {
                 return;
@@ -241,39 +244,48 @@ namespace Mss.Operations
                 return;
             }
             SetExtendedState($"Accepting Load on {md.SlugLetter.SlugDisplayName()}...", true);
-            string error;
-            if (CurrentState.Name == AwaitingLoadAcceptedState)
-            {
-                if (DataLayer.TryAcceptLoad(
-                    md.SlugLetter,
-                    TrailerNumber,
-                    out string smallestRotation,
-                    out string largestRotation,
-                    out int palletCount,
-                    out error))
-                {
-                    md.SystemEvent?.Publish();
-                    _SendLoadTrailerCommand();
-                    if (!_PrintLoadLabel(
-                        SlugLetter,
-                        TrailerNumber,
-                        smallestRotation,
-                        largestRotation,
-                        palletCount,
-                        out string fault))
-                    {
-                        SetFaulted(fault);
-                        return;
-                    }
-                    SetCurrentState(AwaitingTrailerLoadedState);
-                }
-            }
-            else
+            string error = Utils.RunCommand(
+                ConfigurationItem.Name,
+                md.SystemEvent,
+                (out string commandError) => _TryAcceptLoad(md.SlugLetter, out commandError));
+            md.PublishResponse(new AcceptLoadMessageData(md.SlugLetter, error));
+            ClearExtendedState(true);
+        }
+
+        // True when the load was accepted (the view's system event is then published by
+        // RunCommand).
+        private bool _TryAcceptLoad(SlugLetter slugLetter, out string error)
+        {
+            if (CurrentState.Name != AwaitingLoadAcceptedState)
             {
                 error = "Cannot Accept Load. Trailer Load operation is in the wrong state.";
+                return false;
             }
-                md.PublishResponse(new AcceptLoadMessageData(md.SlugLetter, error));
-            ClearExtendedState(true);
+            if (!DataLayer.TryAcceptLoad(
+                slugLetter,
+                TrailerNumber,
+                out string smallestRotation,
+                out string largestRotation,
+                out int palletCount,
+                out error))
+            {
+                return false;
+            }
+            _SendLoadTrailerCommand();
+            if (!_PrintLoadLabel(
+                SlugLetter,
+                TrailerNumber,
+                smallestRotation,
+                largestRotation,
+                palletCount,
+                out string fault))
+            {
+                // The load is accepted; only the label failed.
+                SetFaulted(fault);
+                return true;
+            }
+            SetCurrentState(AwaitingTrailerLoadedState);
+            return true;
         }
 
         protected override void DoStart()

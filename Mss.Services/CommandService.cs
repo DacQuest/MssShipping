@@ -2,6 +2,7 @@
 using DacQuest.DFX.Core.Configuration;
 using DacQuest.DFX.Core.Messaging;
 using DacQuest.DFX.Core.Services;
+using DacQuest.DFX.Core.SystemEvents;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -111,13 +112,11 @@ namespace Mss.Services
             XMessageEventArgs e)
         {
             RecoverBroadcastMessageData md = (RecoverBroadcastMessageData)e.MessageData;
-            SetExtendedServiceStatus("Recovering Broadcast...");
-            if (_dataLayer.RecoverBroadcast(md, out string error))
-            {
-                md.SystemEvent?.Publish();
-            }
+            string error = _RunCommand(
+                "Recovering Broadcast...",
+                md.SystemEvent,
+                (out string commandError) => _dataLayer.RecoverBroadcast(md, out commandError));
             md.PublishResponse(new RecoverBroadcastMessageData(error));
-            SetExtendedServiceStatus("Waiting...");
         }
 
         private void _ReleaseBroadcast_OnMessage(
@@ -125,16 +124,11 @@ namespace Mss.Services
             XMessageEventArgs e)
         {
             ReleaseBroadcastMessageData md = (ReleaseBroadcastMessageData)e.MessageData;
-            SetExtendedServiceStatus($"Releasing Broadcast to {md.SlugLetter.SlugDisplayName()}...");
-            if (_dataLayer.TryReleaseBroadcast(
-                md.SlugLetter,
-                md.CountToRelease,
-                out string error))
-            {
-                md.SystemEvent?.Publish();
-            }
+            string error = _RunCommand(
+                $"Releasing Broadcast to {md.SlugLetter.SlugDisplayName()}...",
+                md.SystemEvent,
+                (out string commandError) => _dataLayer.TryReleaseBroadcast(md.SlugLetter, md.CountToRelease, out commandError));
             md.PublishResponse(new ReleaseBroadcastMessageData(error));
-            SetExtendedServiceStatus("Waiting...");
         }
 
         private void _CloseLoad_OnMessage(
@@ -145,13 +139,11 @@ namespace Mss.Services
             string action = md.ReopenLoad
                 ? "Reopening"
                 : "Closing";
-            SetExtendedServiceStatus($"{action} Load on {md.SlugLetter.SlugDisplayName()}...");
-            if (_dataLayer.TryCloseLoad(md.SlugLetter, md.ReopenLoad, out string error))
-            {
-                md.SystemEvent?.Publish();
-            }
+            string error = _RunCommand(
+                $"{action} Load on {md.SlugLetter.SlugDisplayName()}...",
+                md.SystemEvent,
+                (out string commandError) => _dataLayer.TryCloseLoad(md.SlugLetter, md.ReopenLoad, out commandError));
             md.PublishResponse(new CloseLoadMessageData(md.SlugLetter, error));
-            SetExtendedServiceStatus("Waiting...");
         }
 
 //         private void _AcceptLoad_OnMessage(
@@ -173,13 +165,11 @@ namespace Mss.Services
             XMessageEventArgs e)
         {
             AbortLoadMessageData md = (AbortLoadMessageData)e.MessageData;
-            SetExtendedServiceStatus($"Aborting Load on {md.SlugLetter.SlugDisplayName()}...");
-            if (_dataLayer.TryAbortLoad(md.SlugLetter, md.AutoRecoverBroadcast, out string error))
-            {
-                md.SystemEvent?.Publish();
-            }
+            string error = _RunCommand(
+                $"Aborting Load on {md.SlugLetter.SlugDisplayName()}...",
+                md.SystemEvent,
+                (out string commandError) => _dataLayer.TryAbortLoad(md.SlugLetter, md.AutoRecoverBroadcast, out commandError));
             md.PublishResponse(new AbortLoadMessageData(md.SlugLetter, error));
-            SetExtendedServiceStatus("Waiting...");
         }
 
         private void _BulkPalletStatusConversion_OnMessage(
@@ -188,9 +178,28 @@ namespace Mss.Services
         {
             BulkPalletStatusConversionMessageData md = (BulkPalletStatusConversionMessageData)e.MessageData;
             SetExtendedServiceStatus("Doing Bulk Pallet Status Conversion");
-            _dataLayer.BulkConvertPalletStatus(md, out List<BinItem> failedConversionItems);
+            List<BinItem> failedConversionItems = null;
+            if (!Utils.TryRun(
+                ConfigurationItem.Name,
+                () => _dataLayer.BulkConvertPalletStatus(md, out failedConversionItems)))
+            {
+                // How far the conversion got is unknown, so report every requested pallet as
+                // not converted. The exception is in System Events.
+                failedConversionItems = md.BinItems;
+            }
             md.PublishResponse(new BulkPalletStatusConversionMessageData(failedConversionItems));
             SetExtendedServiceStatus("Waiting...");
+        }
+
+        // Runs one Manager command with the service status shown while it runs. An exception
+        // is logged and returned as the error, so the view gets a response and the service
+        // keeps running.
+        private string _RunCommand(string statusText, XSystemEvent systemEvent, TryCommand command)
+        {
+            SetExtendedServiceStatus(statusText);
+            string error = Utils.RunCommand(ConfigurationItem.Name, systemEvent, command);
+            SetExtendedServiceStatus("Waiting...");
+            return error;
         }
 
         //public override bool CanStop => true;

@@ -488,7 +488,11 @@ namespace Mss.Services
 
         private void _PlcMonitor_TagChanged(object sender, XTagDataEventArgs e)
         {
-            XTagData tagData = e.TagData;
+            _ = Utils.TryRun(Constant.PlcTagsName, () => _UpdatePlcTag(e.TagData));
+        }
+
+        private void _UpdatePlcTag(XTagData tagData)
+        {
             _plcTags.Lock();
             try
             {
