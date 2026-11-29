@@ -55,6 +55,14 @@ Verified against the code at aca27d5.
 - DFX: references bin\Debug assemblies by HintPath (.NET 4.7.2). Every ABLogix device sets
   `RoutePath:=@:PlcRoutePath` (0) and `UpdatePeriodMilliseconds:=500`, so DFX's changed defaults
   for those two parameters (ecd61dd and earlier) don't affect it.
+- **MES broadcast fetch (2026-11-28, ported from LapShipping audit B6):** queue rows are read
+  oldest first; permanently bad rows (no header, rotation at or below LastCsnReleased, not exactly
+  one Row 1 / Row 2 detail) are marked processed and logged; rows are marked processed in MES only
+  after `DataLayer.ReceiveBroadcast` (`MesInterface.TryMarkBroadcastQueueProcessed`), so a failure
+  re-fetches instead of losing rows. Rows with a wrong detail count are left for the next poll.
+- **Stuck Picking (2026-11-28, ported from LapShipping audit B8):** `DataLayer.CleanUpAllocatedBins`
+  (called in the crane's AwaitingGetTask) rolls back any slug position still Picking on that
+  crane, on either slug, before taking its allocated bins offline.
 
 ## Keeping this file fresh
 Update this file in the same session whenever source changes alter the facts above **or** your

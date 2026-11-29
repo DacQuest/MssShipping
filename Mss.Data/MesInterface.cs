@@ -142,17 +142,26 @@ namespace Mss.Data
             }
         }
 
+        // Reads up to maxBroadcastNumbersToFetch unprocessed queue rows, oldest first.
+        // consumedQueueItems are the rows this fetch used up, either turned into broadcast
+        // items or rejected for good. They are NOT marked processed in MES here: the caller
+        // marks them with TryMarkBroadcastQueueProcessed after receiving the items, so a
+        // failure in between loses nothing (the rows are fetched again, and receiving an
+        // unreleased CSN twice just overwrites it). A row whose detail count looks wrong is
+        // left unprocessed, because MES may still be writing the details.
         public static bool TryFetchBroadcast(
             int maxBroadcastNumbersToFetch,
             string lastCsnReleased,
             int largestRotationReceived,
-            out List<BroadcastItem> broadcastItems)
+            out List<BroadcastItem> broadcastItems,
+            out List<BroadcastQueue> consumedQueueItems)
         {
             broadcastItems = new List<BroadcastItem>();
+            consumedQueueItems = new List<BroadcastQueue>();
 
             try
             {
-                IEnumerable<BroadcastQueue> pendingItems;
+                List<BroadcastQueue> pendingItems;
                 IEnumerable<BroadcastHeader> headersWithDetails;
                 using (IDbConnection connection = _Connection)
                 {
@@ -164,7 +173,9 @@ namespace Mss.Data
                         .FindAll<BroadcastHeader>(
                             q => !q.Processed,
                             q => q.BroadcastHeader)
-                        .Take(maxBroadcastNumbersToFetch);
+                        .OrderBy(q => q.QueueID)
+                        .Take(maxBroadcastNumbersToFetch)
+                        .ToList();
 
                     // Get all unique HeaderIDs from the pending items
                     List<int> headerIDs = pendingItems
@@ -203,7 +214,8 @@ namespace Mss.Data
                             XSystemEvent.Publish(
                                 nameof(MesInterface),
                                 XSystemEventLevel.Error,
-                                $"MES Broadcast Header ID {pendingItem.HeaderID} has no header data.");
+                                $"MES Broadcast Header ID {pendingItem.HeaderID} has no header data. Queue row {pendingItem.QueueID} marked processed.");
+                            _Consume(pendingItem, consumedQueueItems);
                             continue;
                         }
                         List<BroadcastDetail> details = header.BroadcastDetails;
@@ -218,6 +230,27 @@ namespace Mss.Data
                             continue;
                         }
 
+                        if (!_TryGetSingleDetail(header, VehicleRow.Row1, out BroadcastDetail row1Detail))
+                        {
+                            XSystemEvent.Publish(
+                                nameof(TryFetchBroadcast),
+                                XSystemEventLevel.Error,
+                                $"HeaderID {header.HeaderID} does not have exactly one Row 1 Detail in the SHIPBroadcastDetails table. Queue row {pendingItem.QueueID} marked processed.");
+                            _Consume(pendingItem, consumedQueueItems);
+                            continue;
+                        }
+                        BroadcastDetail row2Detail = null;
+                        if (header.DetailCount == 2
+                            && !_TryGetSingleDetail(header, VehicleRow.Row2, out row2Detail))
+                        {
+                            XSystemEvent.Publish(
+                                nameof(TryFetchBroadcast),
+                                XSystemEventLevel.Error,
+                                $"HeaderID {header.HeaderID} does not have exactly one Row 2 Detail in the SHIPBroadcastDetails table. Queue row {pendingItem.QueueID} marked processed.");
+                            _Consume(pendingItem, consumedQueueItems);
+                            continue;
+                        }
+
                         bool outOfOrder = false;
                         int lastRotationReleased = BroadcastItem.SequenceFromCsn(lastCsnReleased);
                         int rotationNumber = header.Rotation;
@@ -229,6 +262,7 @@ namespace Mss.Data
                                     nameof(MesInterface),
                                     XSystemEventLevel.Warning,
                                     $"Received a Rotation Number {rotationNumber} which is smaller than or equal to the rotation of the LastCsnReleased {lastCsnReleased}. Broadcast record discarded.");
+                                _Consume(pendingItem, consumedQueueItems);
                                 continue;
                             }
                             outOfOrder = true;
@@ -248,7 +282,9 @@ namespace Mss.Data
                                         nameof(MesInterface),
                                         XSystemEventLevel.Error,
                                         $"Received Rotation Number {rotationNumber} which is more than {Constant.MaxBroadcastSkip} larger than Largest Rotation Received. Broadcast record not processed.");
-                                    return broadcastItems.Count > 0;
+                                    // Stop here, leaving this row unprocessed, until Largest
+                                    // Rotation Received is corrected. Rows before it are received.
+                                    return true;
                                 }
                             }
                         }
@@ -283,80 +319,95 @@ namespace Mss.Data
                             }
                         }
 
-                        BroadcastItem row1BroadcastItem = null;
-                        BroadcastItem row2BroadcastItem = null;
-                        BroadcastDetail detail = header.BroadcastDetails.SingleOrDefault(d => d.VehicleRow == VehicleRow.Row1);
-                        if (detail != null)
-                        {
-                            row1BroadcastItem = new BroadcastItem
-                            {
-                                Status = BroadcastStatus.OK,
-                                Csn = _FormatCsn(header.Rotation, VehicleRow.Row1),
-                                VehicleSku = header.VehicleSku,
-                                Sku = detail.Sku,
-                                Vin = header.Vin,
-                                PickMode = detail.PickMode,
-                                PickModeKey = detail.PickModeKey,
-                                ReceivedOn = DateTime.Now,
-                                VehicleRowCount = header.DetailCount
-                            };
-
-                            if (header.DetailCount == 2)
-                            {
-                                detail = header.BroadcastDetails.Single(d => d.VehicleRow == VehicleRow.Row2);
-                                if (detail != null)
-                                {
-                                    row2BroadcastItem = new BroadcastItem
-                                    {
-                                        Status = BroadcastStatus.OK,
-                                        Csn = _FormatCsn(header.Rotation, VehicleRow.Row2),
-                                        VehicleSku = header.VehicleSku,
-                                        Sku = detail.Sku,
-                                        Vin = header.Vin,
-                                        PickMode = detail.PickMode,
-                                        PickModeKey = detail.PickModeKey,
-                                        ReceivedOn = DateTime.Now,
-                                        VehicleRowCount = header.DetailCount
-                                    };
-                                    broadcastItems.Add(row2BroadcastItem);
-                                }
-                                else
-                                {
-                                    XSystemEvent.Publish(
-                                        nameof(TryFetchBroadcast),
-                                        XSystemEventLevel.Error,
-                                        $"HeaderID {header.HeaderID} does not have Row 2 Details in the SHIPBroadcastDetails table.");
-                                    return true;
-                                }
-                            }
-                        }
-                        else
-                        {
-                            XSystemEvent.Publish(
-                                nameof(TryFetchBroadcast),
-                                XSystemEventLevel.Error,
-                                $"HeaderID {header.HeaderID} does not have Row 1 Details in the SHIPBroadcastDetails table.");
-                            return true;
-                        }
+                        BroadcastItem row1BroadcastItem = _CreateBroadcastItem(header, row1Detail, VehicleRow.Row1);
                         broadcastItems.Add(row1BroadcastItem);
-                        if (row2BroadcastItem != null)
+                        if (row2Detail != null)
                         {
-                            broadcastItems.Add(row2BroadcastItem);
+                            broadcastItems.Add(_CreateBroadcastItem(header, row2Detail, VehicleRow.Row2));
                         }
                         if (row1BroadcastItem.Sequence > largestRotationReceived)
                         {
                             largestRotationReceived = row1BroadcastItem.Sequence;
                         }
-                        pendingItem.Processed = true;
-                        pendingItem.ProcessedOn = DateTime.Now;
-                        _ = queueRepository.Update(pendingItem);
+                        _Consume(pendingItem, consumedQueueItems);
                     }
                 }
                 return true;
             }
             catch (Exception x)
             {
+                // Nothing has been marked processed, so the whole batch is fetched again.
                 x.PublishSystemEvent(nameof(TryFetchBroadcast));
+                return false;
+            }
+        }
+
+        private static bool _TryGetSingleDetail(
+            BroadcastHeader header,
+            VehicleRow vehicleRow,
+            out BroadcastDetail detail)
+        {
+            List<BroadcastDetail> matches = header.BroadcastDetails
+                .Where(d => d.VehicleRow == vehicleRow)
+                .ToList();
+            detail = matches.Count == 1 ? matches[0] : null;
+            return detail != null;
+        }
+
+        private static BroadcastItem _CreateBroadcastItem(
+            BroadcastHeader header,
+            BroadcastDetail detail,
+            VehicleRow vehicleRow)
+        {
+            return new BroadcastItem
+            {
+                Status = BroadcastStatus.OK,
+                Csn = _FormatCsn(header.Rotation, vehicleRow),
+                VehicleSku = header.VehicleSku,
+                Sku = detail.Sku,
+                Vin = header.Vin,
+                PickMode = detail.PickMode,
+                PickModeKey = detail.PickModeKey,
+                ReceivedOn = DateTime.Now,
+                VehicleRowCount = header.DetailCount
+            };
+        }
+
+        private static void _Consume(BroadcastQueue queueItem, List<BroadcastQueue> consumedQueueItems)
+        {
+            queueItem.Processed = true;
+            queueItem.ProcessedOn = DateTime.Now;
+            consumedQueueItems.Add(queueItem);
+        }
+
+        // Marks the rows TryFetchBroadcast consumed as processed in MES. Call it only after
+        // the broadcast items have been received.
+        public static bool TryMarkBroadcastQueueProcessed(List<BroadcastQueue> queueItems)
+        {
+            if (queueItems.Count == 0)
+            {
+                return true;
+            }
+            try
+            {
+                using (IDbConnection connection = _Connection)
+                {
+                    connection.Open();
+                    BroadcastQueueRepository queueRepository = new BroadcastQueueRepository(connection);
+                    bool allUpdated = true;
+                    foreach (BroadcastQueue queueItem in queueItems)
+                    {
+                        if (!queueRepository.Update(queueItem))
+                        {
+                            allUpdated = false;
+                        }
+                    }
+                    return allUpdated;
+                }
+            }
+            catch (Exception x)
+            {
+                x.PublishSystemEvent(nameof(TryMarkBroadcastQueueProcessed));
                 return false;
             }
         }

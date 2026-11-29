@@ -1911,9 +1911,44 @@ namespace Mss.Data
             }
         }
 
+        // Called by the crane in AwaitingGetTask: in Auto with no pick in progress (a pick
+        // interrupted by a mode change resumes its own state; DoRewind leads here only after a
+        // finished or failed move, a start-up with an empty deck, or a pick abandoned through
+        // SemiAuto). A slug position is Picking only while its crane's GET runs or its pallet
+        // is on the deck (DoPutCompleted sets Picked), so any still Picking for this crane is
+        // left from a GET that never finished: a crane fault, a restart, a -4 reply or an
+        // abandoned pick. Roll it back so the load can still complete, then take the crane's
+        // allocated bins offline for audit.
         public void CleanUpAllocatedBins(CraneNumber craneNumber)
         {
-            _storage.CleanUpAllocatedBins(craneNumber);
+            _LockAll();
+            try
+            {
+                foreach (SlugLetter slugLetter in new[] { SlugLetter.A, SlugLetter.B })
+                {
+                    if (!_slugManager.TryGetSlugByLetter(slugLetter, out Slug slug))
+                    {
+                        continue;
+                    }
+                    List<LoadItem> stalePicks = slug
+                        .Where(l => l.Status == LoadItemStatus.Picking && l.Crane == craneNumber)
+                        .ToList();
+                    foreach (LoadItem loadItem in stalePicks)
+                    {
+                        string palletID = loadItem.Pallet.PalletID;
+                        slug.RollbackPick(palletID);
+                        XSystemEvent.Publish(
+                            nameof(DataLayer),
+                            XSystemEventLevel.Warning,
+                            $"(Slug {slugLetter} {loadItem.Coordinates}) Pallet {palletID} was still Picking on Crane {craneNumber} with the crane idle. The position was rolled back to Pickable.");
+                    }
+                }
+                _storage.CleanUpAllocatedBins(craneNumber);
+            }
+            finally
+            {
+                _UnlockAll();
+            }
         }
 
         public void ClearStorageBinByPalletID(string palletID)

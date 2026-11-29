@@ -188,14 +188,26 @@ namespace Mss.Services
                     maxBroadcastNumbersToFetch,
                     systemSettingsItem.LastCsnReleased,
                     systemSettingsItem.LargestRotationReceived,
-                    out List<BroadcastItem> broadcastItems))
+                    out List<BroadcastItem> broadcastItems,
+                    out List<BroadcastQueue> consumedQueueItems))
                 {
+                    // Nothing was marked processed, so the rows are fetched again next poll.
                     XSystemEvent.Publish(
                         $"{ConfigurationItem.Name}.{nameof(_FetchBroadcast)}",
                         XSystemEventLevel.Error,
                         "Failed to fetch Broadcast from MES");
+                    return;
                 }
                 DataLayer.ReceiveBroadcast(broadcastItems);
+                // Only now mark the queue rows processed: if anything above failed, they
+                // are fetched again on the next poll instead of being lost.
+                if (!MesInterface.TryMarkBroadcastQueueProcessed(consumedQueueItems))
+                {
+                    XSystemEvent.Publish(
+                        $"{ConfigurationItem.Name}.{nameof(_FetchBroadcast)}",
+                        XSystemEventLevel.Warning,
+                        $"{consumedQueueItems.Count} MES broadcast queue row(s) could not be marked processed. They will be fetched again; unreleased CSNs are overwritten with the same data.");
+                }
             }
             catch (Exception x)
             {
