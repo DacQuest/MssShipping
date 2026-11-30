@@ -1780,6 +1780,7 @@ namespace Mss.Data
                         : LoadItemStatus.Picked;
                     loadItem.Pallet = palletItem;
                     loadItem.Crane = craneNumber;
+                    loadItem.PickedOn = DateTime.Now;
                     primarySlug[loadItem.NodeIndex] = loadItem;
                     _ = _upperPit.Remove(palletItem.PalletID);
                     _ = _lowerPit.Remove(palletItem.PalletID);
@@ -2352,6 +2353,9 @@ namespace Mss.Data
                     loadItem.Pallet = binItem.Pallet;
                     loadItem.Status = LoadItemStatus.Picking;
                     loadItem.Crane = craneNumber;
+                    // Shown as "Picked On" in the position details and archived; it was never
+                    // set (ported from LapShipping audit S10).
+                    loadItem.PickedOn = DateTime.Now;
                     slug[loadItem.NodeIndex] = loadItem;
 
                     getCommand = binItem.Location;

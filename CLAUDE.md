@@ -93,6 +93,9 @@ Verified against the code at aca27d5.
   a count larger than the target slug's open positions before changing anything. Unlike LAP's,
   MSS's `Slug.WaitingCount` is 0 for a cleared slug (positions Invalid), so "open" is
   `Cleared ? LoadSize : WaitingCount`, matching `_ReleaseBroadcast`.
+- **PickedOn (2026-11-29, ported from LapShipping audit S10):** `LoadItem.PickedOn` is set when a
+  position takes its pallet (the crane load pick and the hot-job assignment). It was never set,
+  so the position details showed no "Picked On" and the archive stored the default.
 - **Semi-Auto PUT of an unknown pallet (2026-11-29, ported from LapShipping f7b9064):** with no
   current pallet (the operation started or rewound in Semi-Auto with a pallet on the crane),
   `_ProcessSemiAutoPut` publishes a Warning and leaves storage alone. It always resets
