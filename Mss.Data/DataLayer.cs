@@ -4932,10 +4932,24 @@ namespace Mss.Data
                             $"StatusChangeQueue Entry QueueID {entry.QueueID}: {entry.Error} Queue Entry not processed.");
                         continue;
                     }
-                    if (_ChangeStoragePalletStatus(statusChange, out string error)
-                        || _ChangePitPalletStatus(Levels.Upper, statusChange, out error)
-                        || _ChangePitPalletStatus(Levels.Lower, statusChange, out error)
-                        || _ChangeAssignmentPitPalletStatus(statusChange, out error))
+                    // Try the next place only while the pallet hasn't been found (no error). An
+                    // error from one place (an invalid hold code or status) must be kept: the next
+                    // lookup would reset it to null and report the pallet as not found.
+                    // Ported from LapShipping audit S10.
+                    bool applied = _ChangeStoragePalletStatus(statusChange, out string error);
+                    if (!applied && error == null)
+                    {
+                        applied = _ChangePitPalletStatus(Levels.Upper, statusChange, out error);
+                    }
+                    if (!applied && error == null)
+                    {
+                        applied = _ChangePitPalletStatus(Levels.Lower, statusChange, out error);
+                    }
+                    if (!applied && error == null)
+                    {
+                        applied = _ChangeAssignmentPitPalletStatus(statusChange, out error);
+                    }
+                    if (applied)
                     {
                         if (error.IsNullOrWhiteSpace())
                         {

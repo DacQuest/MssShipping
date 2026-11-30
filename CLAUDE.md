@@ -93,6 +93,11 @@ Verified against the code at aca27d5.
   a count larger than the target slug's open positions before changing anything. Unlike LAP's,
   MSS's `Slug.WaitingCount` is 0 for a cleared slug (positions Invalid), so "open" is
   `Cleared ? LoadSize : WaitingCount`, matching `_ReleaseBroadcast`.
+- **MES status changes (2026-11-29, ported from LapShipping audit S10):** `ProcessStatusChangeRequests`
+  tries storage, the Upper PIT, the Lower PIT and the Assignment PIT in turn, moving on only while
+  the pallet hasn't been found (false with no error). An error from one place, such as an invalid
+  hold code or the invalid-PIT-code purge, is kept and written back to MES; before, the next
+  lookup reset it, so MES was told the pallet was not found.
 - **PickedOn (2026-11-29, ported from LapShipping audit S10):** `LoadItem.PickedOn` is set when a
   position takes its pallet (the crane load pick and the hot-job assignment). It was never set,
   so the position details showed no "Picked On" and the archive stored the default.
