@@ -103,6 +103,15 @@ Verified against the code at aca27d5.
   them again; `TryFetchStatusChangeRequests` returns true with an empty list when nothing is
   pending, and a failed fetch keeps the set. Before, the write-back result was ignored, so after a
   failed write-back the same changes were applied again on every poll.
+- **Operator feedback (2026-11-30, ported from LapShipping audit S11):** only the slug's `TrailerLoad`
+  answers `SlugsView`'s Accept, and it doesn't answer while stopped, so the timeout message says to
+  check that it is running. Without a valid trailer number `_AcceptLoad_OnMessage` now replies with an
+  error; it used to return silently, so the view timed out. `SlugsView2` isn't configured and keeps
+  the old text. `LoadDirector._ReprintShippingLabel` (after its level
+  filter) logs a Warning ("not running") instead of throwing when `DataLayer` is null (start failed or
+  stopped; line operations clear `DataLayer` on stop but leave `SlugA`/`SlugB` set). TrailerLoad's
+  load-label reprint forwards to the Lower Load Director, which subscribes only while running, so it
+  is dropped silently when that one isn't running.
 - **PickedOn (2026-11-29, ported from LapShipping audit S10):** `LoadItem.PickedOn` is set when a
   position takes its pallet (the crane load pick and the hot-job assignment). It was never set,
   so the position details showed no "Picked On" and the archive stored the default.

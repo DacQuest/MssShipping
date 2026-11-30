@@ -241,6 +241,11 @@ namespace Mss.Operations
             }
             if (!TrailerNumber.ValidTrailerNumber())
             {
+                // Answer instead of returning silently: the view would wait for its timeout and
+                // the operator would get no reason (LapShipping audit S11).
+                md.PublishResponse(new AcceptLoadMessageData(
+                    md.SlugLetter,
+                    $"Cannot Accept Load on {md.SlugLetter.SlugDisplayName()}: Trailer Load has no valid trailer number."));
                 return;
             }
             SetExtendedState($"Accepting Load on {md.SlugLetter.SlugDisplayName()}...", true);

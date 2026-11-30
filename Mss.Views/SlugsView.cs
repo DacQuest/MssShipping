@@ -724,7 +724,12 @@ namespace Mss.Views
                         XMessageScopes.All,
                         this))
                     {
-                        string message = $"Request to ACCEPT the Load on Slug {slugLetter.ToText()} has timed out. The operation may still have completed correctly.";
+                        // Only the slug's Trailer Load operation answers Accept, and it doesn't
+                        // answer while stopped, so say so instead of only "may still have
+                        // completed" (ported from LapShipping audit S11).
+                        string message = $"Request to ACCEPT the Load on Slug {slugLetter.ToText()} has timed out. "
+                            + $"Check that the Trailer Load operation for Slug {slugLetter.ToText()} is running. "
+                            + $"If it is, the load may still have been accepted: check Slug {slugLetter.ToText()} before trying again.";
                         XSystemEvent.Publish(
                             ViewName,
                             XSystemEventLevel.Error,

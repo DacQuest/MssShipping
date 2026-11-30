@@ -448,6 +448,17 @@ namespace Mss.Operations
             {
                 return; // wrong level
             }
+            // The request is subscribed for the operation's whole life, but DataLayer (and the
+            // slugs) exist only while it is running: null when the start failed, and after a stop
+            // (ported from LapShipping audit S11).
+            if (DataLayer == null)
+            {
+                XSystemEvent.Publish(
+                    ConfigurationItem.Name,
+                    XSystemEventLevel.Warning,
+                    $"Label not reprinted (Slug {md.SlugLetter.ToText()}, LoadIndex {md.LoadIndex}): {ConfigurationItem.Name} is not running.");
+                return;
+            }
 
             Slug slug;
             if (md.SlugLetter == SlugLetter.A)
