@@ -50,18 +50,16 @@ namespace Mss.Data.Repositories
         {
         }
 
+        // Returns true with an empty list when nothing is pending; false only when the fetch
+        // failed, so the caller can tell the two apart (ported from LapShipping audit S10).
         public bool TryFetchStatusChangeRequests(out IEnumerable<StatusChangeQueue> pendingRequests)
         {
             try
             {
                 pendingRequests = FindAll<StatusChange>(
                         q => q.Processed == false && q.Error == null,
-                        q => q.StatusChange);
-                if (!pendingRequests.Any())
-                {
-                    pendingRequests = null;
-                    return false;
-                }
+                        q => q.StatusChange)
+                    .ToList();
                 return true;
             }
             catch (Exception x)

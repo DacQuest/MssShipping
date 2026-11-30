@@ -288,19 +288,64 @@ namespace Mss.Services
             _StartStatusChangePollingTimer();
         }
 
+        // Requests applied to storage/PIT whose Processed/Error write-back to MES hasn't succeeded
+        // yet, by QueueID. They are retried on each poll and never applied again
+        // (ported from LapShipping audit S10).
+        private readonly Dictionary<int, StatusChangeQueue> _unconfirmedRequests =
+            new Dictionary<int, StatusChangeQueue>();
+
         private void _ProcessPalletStatusChanges()
         {
             // Unguarded, one throw here halted the whole service: broadcast, hold-code and
             // status-change polling all stopped (audit S1, missed in the first port).
+            string context = $"{ConfigurationItem.Name}.{nameof(_ProcessPalletStatusChanges)}";
             _ = Utils.TryRun(
-                $"{ConfigurationItem.Name}.{nameof(_ProcessPalletStatusChanges)}",
+                context,
                 () =>
                 {
-                    if (MesInterface.TryFetchPendingStatusChangeRequests(
+                    if (!MesInterface.TryFetchPendingStatusChangeRequests(
                         out IEnumerable<StatusChangeQueue> pendingRequests))
                     {
-                        DataLayer.ProcessStatusChangeRequests(pendingRequests);
-                        _ = MesInterface.UpdateProcessedStatusChangeRequests(pendingRequests);
+                        // The fetch failed (already logged). Keep the unconfirmed requests:
+                        // treating this as "nothing pending" would forget them, and they would
+                        // be applied again when MES returns them, still unprocessed.
+                        return;
+                    }
+
+                    // Anything MES no longer lists as pending was handled some other way; forget it.
+                    HashSet<int> pendingIDs = new HashSet<int>(pendingRequests.Select(r => r.QueueID));
+                    foreach (int queueID in _unconfirmedRequests.Keys.Where(id => !pendingIDs.Contains(id)).ToList())
+                    {
+                        _unconfirmedRequests.Remove(queueID);
+                    }
+
+                    // Apply only requests not applied before.
+                    List<StatusChangeQueue> fresh = pendingRequests
+                        .Where(r => !_unconfirmedRequests.ContainsKey(r.QueueID))
+                        .ToList();
+                    if (fresh.Count > 0)
+                    {
+                        DataLayer.ProcessStatusChangeRequests(fresh);   // sets Processed / Error / ProcessedOn
+                        foreach (StatusChangeQueue request in fresh)
+                        {
+                            _unconfirmedRequests[request.QueueID] = request;
+                        }
+                    }
+
+                    if (_unconfirmedRequests.Count == 0)
+                    {
+                        return;
+                    }
+                    if (MesInterface.UpdateProcessedStatusChangeRequests(_unconfirmedRequests.Values.ToList()))
+                    {
+                        _unconfirmedRequests.Clear();
+                    }
+                    else
+                    {
+                        XSystemEvent.Publish(
+                            context,
+                            XSystemEventLevel.Warning,
+                            $"{_unconfirmedRequests.Count} processed status change request(s) could not be written back to MES. Will retry on the next poll without re-applying them.");
                     }
                 });
         }

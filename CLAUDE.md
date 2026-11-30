@@ -98,6 +98,11 @@ Verified against the code at aca27d5.
   the pallet hasn't been found (false with no error). An error from one place, such as an invalid
   hold code or the invalid-PIT-code purge, is kept and written back to MES; before, the next
   lookup reset it, so MES was told the pallet was not found.
+  `MesInterfaceService._ProcessPalletStatusChanges` keeps applied requests whose write-back
+  failed (`_unconfirmedRequests`, by QueueID), retries the write-back each poll and never applies
+  them again; `TryFetchStatusChangeRequests` returns true with an empty list when nothing is
+  pending, and a failed fetch keeps the set. Before, the write-back result was ignored, so after a
+  failed write-back the same changes were applied again on every poll.
 - **PickedOn (2026-11-29, ported from LapShipping audit S10):** `LoadItem.PickedOn` is set when a
   position takes its pallet (the crane load pick and the hot-job assignment). It was never set,
   so the position details showed no "Picked On" and the archive stored the default.
