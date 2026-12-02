@@ -968,7 +968,6 @@ namespace Mss.Collections
                 {
                     bin.BinStatus = BinStatus.Offline;
                     bin.Audit = true;
-                    bin.Pallet.Status = PalletStatus.Unknown;
                     this[bin.NodeIndex] = bin;
                 }
             }

@@ -827,9 +827,10 @@ namespace Mss.Views
 //             _navigatorBtnFillBin.Enabled = !_workingBinItem.NotUsable
 //                 && (_workingBinItem.BinStatus == BinStatus.Empty
 //                     || palletItem.PalletID == Constant.NoPalletID);
+            // Empty only: a PutAllocated bin has no pallet yet either, but a crane is on its way
+            // to put into it (LapShipping audit S12).
             _navigatorBtnFillBin.Enabled = !_workingBinItem.NotUsable
-                && (_workingBinItem.BinStatus == BinStatus.Empty
-                    || !palletItem.PalletID.ValidPalletID());
+                && _workingBinItem.BinStatus == BinStatus.Empty;
         }
 
         private void _ByDateTimeToolStripMenuItem_Click(object sender, EventArgs e)

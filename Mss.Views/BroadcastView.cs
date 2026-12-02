@@ -368,6 +368,16 @@ namespace Mss.Views
 
         private void _NavigatorBtnRecover_Click(object sender, EventArgs e)
         {
+            if (XMessageBox.Show(
+                this,
+                "Recover the Broadcast items after the last released CSN that are marked Shipped? They go back to OK and can be released again.",
+                "Confirm Recover",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            {
+                return;
+            }
             _DoRecover();
         }
 

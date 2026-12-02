@@ -313,6 +313,11 @@ namespace Mss.Views
         {
             //             MessageBox.Show(e.RowIndex.ToString());
             int index = e.RowIndex;
+            if (index < 0)
+            {
+                // A double-click on the column header.
+                return;
+            }
             PlcTagItem tagItem = _currentTagList[index];
             if (!_parameters.AllowTagWrites
                 || tagItem.AccessMode == XTagAccessMode.ReadOnly)
