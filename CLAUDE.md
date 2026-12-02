@@ -119,8 +119,15 @@ Verified against the code at aca27d5.
   `PlcTagService.AutoSubscribe` answers it, so a stopped or halted service doesn't. DFX's own service
   ping needs the host computer and app instance name, so it wasn't usable. A ping during `OnStart` can
   time out. The form still closes before the write happens. `XDevice.WriteTag` returning false (command
-  tag, read-only, type mismatch, failed validation) now logs a Warning under `PlcTags`; the handler's
-  own try/catch logs a throw. `WriteTag` stays true after a failed write until the PLC sends a new value.
+  tag, read-only, type mismatch, failed validation) now logs a Warning under `PlcTags`. A failed PLC
+  write doesn't return false: the ABLogix driver catches ASComm's exception itself and logs it under
+  the hardware tag name (DFX `XABLogixDeviceDriver.cs:160-172`). `WriteTag` stays true after a failed
+  write, or a write of the current value, until the PLC sends a new value.
+  Typed values (2026-12-02, ported from LapShipping): an empty or whitespace-only value is refused
+  with a message (it used to return silently). A String tag is cleared only through the "Write an
+  empty string" check box, shown only for String tags. A String value with leading or trailing
+  whitespace is written as typed after a Yes/No confirmation (default No). The decision is
+  `PlcStringValue.Classify` (Mss.Common, tested in `PlcStringValueTests`).
 - **PickedOn (2026-11-29, ported from LapShipping audit S10):** `LoadItem.PickedOn` is set when a
   position takes its pallet (the crane load pick and the hot-job assignment). It was never set,
   so the position details showed no "Picked On" and the archive stored the default.

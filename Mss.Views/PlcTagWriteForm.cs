@@ -29,6 +29,15 @@ namespace Mss.Views
             _plcTagItem = plcTagItem;
             _plcTagsProxy = proxy;
             Text = $"Write Tag: {plcTagItem.TagName}";
+            if (plcTagItem.DataType != XValueDataType.String)
+            {
+                // Only a String tag can be cleared, so hide the check box and close the gap.
+                int shift = _btnWriteTag.Top - _chkWriteEmptyString.Top;
+                _chkWriteEmptyString.Visible = false;
+                _btnWriteTag.Top -= shift;
+                _btnCancel.Top -= shift;
+                ClientSize = new Size(ClientSize.Width, ClientSize.Height - shift);
+            }
         }
 
         private void _TxtNewTagValue_TextChanged(object sender, EventArgs e)
@@ -36,10 +45,21 @@ namespace Mss.Views
 
         }
 
+        private void _ChkWriteEmptyString_CheckedChanged(object sender, EventArgs e)
+        {
+            if (_chkWriteEmptyString.Checked)
+            {
+                _txtNewTagValue.Text = string.Empty;
+            }
+            _txtNewTagValue.Enabled = !_chkWriteEmptyString.Checked;
+        }
+
         private void _BtnWriteTag_Click(object sender, EventArgs e)
         {
-            string text = _txtNewTagValue.Text;
-            if (string.IsNullOrWhiteSpace(text))
+            bool isString = _plcTagItem.DataType == XValueDataType.String;
+            bool writeEmptyString = isString && _chkWriteEmptyString.Checked;
+            string text = writeEmptyString ? string.Empty : _txtNewTagValue.Text;
+            if (!writeEmptyString && !_IsValueAccepted(text, isString))
             {
                 return;
             }
@@ -131,6 +151,35 @@ namespace Mss.Views
             {
                 UseWaitCursor = false;
             }
+        }
+
+        // An empty or whitespace-only value is refused (an empty string is written only through
+        // the check box), and a String value with leading or trailing whitespace needs the
+        // user's confirmation, so neither is written by accident.
+        private bool _IsValueAccepted(string text, bool isString)
+        {
+            PlcStringValueKind kind = PlcStringValue.Classify(text);
+            if (kind == PlcStringValueKind.Empty || kind == PlcStringValueKind.WhitespaceOnly)
+            {
+                XMessageBox.Show(
+                    this,
+                    isString
+                        ? "Enter a value that isn't only spaces, or check 'Write an empty string' to clear the tag."
+                        : "Enter a value.",
+                    "Error",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Error);
+                return false;
+            }
+            return !isString
+                || kind != PlcStringValueKind.PaddedWithWhitespace
+                || XMessageBox.Show(
+                    this,
+                    $"The value for Tag '{_plcTagItem.TagName}' starts or ends with spaces:{Environment.NewLine}{Environment.NewLine}[{text}]{Environment.NewLine}{Environment.NewLine}Write it exactly as typed?",
+                    "Confirm Write",
+                    MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning,
+                    MessageBoxDefaultButton.Button2) == DialogResult.Yes;
         }
 
         private bool _IsPlcTagServiceRunning()
