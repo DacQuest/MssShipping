@@ -13,6 +13,7 @@ using Mss.Common;
 using Mss.Collections;
 using System.Data;
 using DacQuest.DFX.Core.Configuration;
+using Dapper;
 
 namespace Mss.Data.LoadArchive
 {
@@ -175,38 +176,59 @@ namespace Mss.Data.LoadArchive
                 loadArchive.ArchivedOn = DateTime.Now;
                 using (IDbConnection connection = new SqlConnection(XConfiguration.GetConnectionString(Constant.ArchiveConnectionStringName)))
                 {
-                    LoadArchiveRepository loadRepository = new LoadArchiveRepository(connection);
-                    LoadItemArchiveRepository loadItemRepository = new LoadItemArchiveRepository(connection);
-                    LoadBroadcastArchiveRepository broadcastRepository = new LoadBroadcastArchiveRepository(connection);
-                    LoadPalletArchiveRepository palletRepository = new LoadPalletArchiveRepository(connection);
-                    if (!loadRepository.Insert(loadArchive))
+                    // Explicit Open(): Dapper normally opens and closes the connection around
+                    // each command, which would also drop the LOCK_TIMEOUT below (the pool
+                    // resets it), and a transaction needs one connection held open from
+                    // BeginTransaction to Commit.
+                    connection.Open();
+                    // Accept runs this with every collection lock held (LapShipping audit S3), so
+                    // an insert blocked by another session's locks fails after this long, and the
+                    // transaction rolls back, instead of waiting up to the 30 s command timeout
+                    // while cranes and lines wait too.
+                    _ = connection.Execute($"SET LOCK_TIMEOUT {Constant.ArchiveLockTimeoutMilliseconds};");
+                    using (IDbTransaction transaction = connection.BeginTransaction())
                     {
-                        error = $"Failed to insert record into LoadArchive table for Load {loadArchive.LoadNumber}.";
-                        return false;
-                    }
-                    foreach (LoadItemArchive loadItemArchive in loadArchive.LoadItems)
-                    {
-                        loadItemArchive.LoadArchiveID = loadArchive.ID;
-                        if (!loadItemRepository.Insert(loadItemArchive))
+                        // Not in using blocks: a repository's Dispose() disposes the connection
+                        // it was given, which every repository here shares.
+                        LoadArchiveRepository loadRepository = new LoadArchiveRepository(connection);
+                        LoadItemArchiveRepository loadItemRepository = new LoadItemArchiveRepository(connection);
+                        LoadBroadcastArchiveRepository broadcastRepository = new LoadBroadcastArchiveRepository(connection);
+                        LoadPalletArchiveRepository palletRepository = new LoadPalletArchiveRepository(connection);
+
+                        // Every Insert passes the transaction. Returning before Commit() rolls
+                        // everything back when the transaction is disposed, so a failed Accept
+                        // leaves no partial archive.
+                        if (!loadRepository.Insert(loadArchive, transaction))
                         {
-                            error = $"Failed to insert record into LoadItemArchive table for CSN {loadItemArchive.Broadcast.Csn}.";
+                            error = $"Failed to insert record into LoadArchive table for Load {loadArchive.LoadNumber}.";
                             return false;
                         }
-                        int loadItemArchiveID = loadItemArchive.ID;
-                        LoadBroadcastArchive broadcastArchive = loadItemArchive.Broadcast;
-                        broadcastArchive.LoadItemArchiveID = loadItemArchiveID;
-                        if (!broadcastRepository.Insert(broadcastArchive))
+                        foreach (LoadItemArchive loadItemArchive in loadArchive.LoadItems)
                         {
-                            error = $"Failed to insert record into LoadBroadArchive table for CSN {broadcastArchive.Csn}.";
-                            return false;
+                            loadItemArchive.LoadArchiveID = loadArchive.ID;
+                            if (!loadItemRepository.Insert(loadItemArchive, transaction))
+                            {
+                                error = $"Failed to insert record into LoadItemArchive table for CSN {loadItemArchive.Broadcast.Csn}.";
+                                return false;
+                            }
+                            int loadItemArchiveID = loadItemArchive.ID;
+                            LoadBroadcastArchive broadcastArchive = loadItemArchive.Broadcast;
+                            broadcastArchive.LoadItemArchiveID = loadItemArchiveID;
+                            if (!broadcastRepository.Insert(broadcastArchive, transaction))
+                            {
+                                error = $"Failed to insert record into LoadBroadArchive table for CSN {broadcastArchive.Csn}.";
+                                return false;
+                            }
+                            LoadPalletArchive palletArchive = loadItemArchive.Pallet;
+                            palletArchive.LoadItemArchiveID = loadItemArchiveID;
+                            if (!palletRepository.Insert(palletArchive, transaction))
+                            {
+                                error = $"Failed to insert record into LoadPalletArchive table for Pallet {palletArchive.PalletID}.";
+                                return false;
+                            }
                         }
-                        LoadPalletArchive palletArchive = loadItemArchive.Pallet;
-                        palletArchive.LoadItemArchiveID = loadItemArchiveID;
-                        if (!palletRepository.Insert(palletArchive))
-                        {
-                            error = $"Failed to insert record into LoadPalletArchive table for Pallet {palletArchive.PalletID}.";
-                            return false;
-                        }
+
+                        transaction.Commit();
                     }
                 }
                 error = string.Empty;

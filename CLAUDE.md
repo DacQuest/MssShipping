@@ -128,6 +128,15 @@ Verified against the code at aca27d5.
   empty string" check box, shown only for String tags. A String value with leading or trailing
   whitespace is written as typed after a Yes/No confirmation (default No). The decision is
   `PlcStringValue.Classify` (Mss.Common, tested in `PlcStringValueTests`).
+- **Accept's archive write (2026-12-02, ported from LapShipping audit S3):** `LoadArchive.ArchiveLoadData`
+  (inside `_LockAll`) now opens its connection explicitly, sets `SET LOCK_TIMEOUT`
+  (`Constant.ArchiveLockTimeoutMilliseconds`, 5 s) and runs every insert in one transaction, as LAP
+  does. Before, Dapper opened a pooled connection per insert and each insert committed on its own, so
+  a failure partway left a partial archive. A blocked insert now fails (error 1222) and rolls the whole
+  archive back. The explicit `Open` is needed for the timeout too: the pool's `sp_reset_connection`
+  resets `LOCK_TIMEOUT`. **Not changed:** Accept archives before `_SendLoadToMes`; if the MES send
+  fails, Accept fails but the archive stays, and a second Accept archives the load again. The MES send
+  under `_LockAll` has no lock timeout (its procedure wasn't reviewed).
 - **PickedOn (2026-11-29, ported from LapShipping audit S10):** `LoadItem.PickedOn` is set when a
   position takes its pallet (the crane load pick and the hot-job assignment). It was never set,
   so the position details showed no "Picked On" and the archive stored the default.

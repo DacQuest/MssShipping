@@ -27,6 +27,7 @@ namespace Mss.Common
         // Connection String Names
         public const string ArchiveConnectionStringName = "ArchiveConnectionString";
         public const string MesConnectionStringName = "MesConnectionString";
+        public const int ArchiveLockTimeoutMilliseconds = 5000;
 
         public const string PalletStatusChangeEventContext = "Pallet Status Change";
 
