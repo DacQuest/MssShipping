@@ -10,7 +10,9 @@ using System.Windows.Forms;
 using DacQuest.DFX.Core.Configuration;
 using DacQuest.DFX.Core.DataItems;
 using DacQuest.DFX.Core.MessageBox;
+using DacQuest.DFX.Core.Messaging;
 using Mss.Collections;
+using Mss.Common;
 
 namespace Mss.Views
 {
@@ -101,6 +103,17 @@ namespace Mss.Views
             try
             {
                 UseWaitCursor = true;
+                if (!_IsPlcTagServiceRunning())
+                {
+                    UseWaitCursor = false;
+                    XMessageBox.Show(
+                        this,
+                        "The PLC Tag Service is not running, so the tag was not written. Start the service and try again.",
+                        "Error",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Error);
+                    return;
+                }
                 if (!_plcTagsProxy.SafeUpdate(_plcTagItem.TagName, _plcTagItem, ref workingTag))
                 {
                     UseWaitCursor = false;
@@ -118,6 +131,17 @@ namespace Mss.Views
             {
                 UseWaitCursor = false;
             }
+        }
+
+        private bool _IsPlcTagServiceRunning()
+        {
+            return XMessaging.SyncPublish(
+                out XStringMessageData _,
+                Constant.PlcTagServicePingTimeoutMilliseconds,
+                Constant.PlcTagServicePingMessageTopicName,
+                new XStringMessageData(_plcTagItem.TagName),
+                XMessageScopes.All,
+                this);
         }
 
     }

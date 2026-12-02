@@ -46,6 +46,8 @@ namespace Mss.Common
         public const string SlugAName = "SlugA";
         public const string SlugBName = "SlugB";
         public const string PlcTagsName = "PlcTags";
+        public const string PlcTagServicePingMessageTopicName = "PlcTagServicePing";
+        public const int PlcTagServicePingTimeoutMilliseconds = 5000;
 
         public const int OperationDetailsLeadingSpaceCount = 6;
 

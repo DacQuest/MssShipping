@@ -112,6 +112,15 @@ Verified against the code at aca27d5.
   stopped; line operations clear `DataLayer` on stop but leave `SlugA`/`SlugB` set). TrailerLoad's
   load-label reprint forwards to the Lower Load Director, which subscribes only while running, so it
   is dropped silently when that one isn't running.
+- **Manual PLC tag writes (2026-12-02, ported from LapShipping audit S11):** `PlcTagWriteForm` doesn't
+  write to the PLC; it sets the new value and `WriteTag = true` on the `PlcTags` row, and
+  `PlcTagService` does the write. Before marking the row, the form `SyncPublish`es
+  `Constant.PlcTagServicePingMessageTopicName` (5 s) and refuses with a message if nothing answers;
+  `PlcTagService.AutoSubscribe` answers it, so a stopped or halted service doesn't. DFX's own service
+  ping needs the host computer and app instance name, so it wasn't usable. A ping during `OnStart` can
+  time out. The form still closes before the write happens. `XDevice.WriteTag` returning false (command
+  tag, read-only, type mismatch, failed validation) now logs a Warning under `PlcTags`; the handler's
+  own try/catch logs a throw. `WriteTag` stays true after a failed write until the PLC sends a new value.
 - **PickedOn (2026-11-29, ported from LapShipping audit S10):** `LoadItem.PickedOn` is set when a
   position takes its pallet (the crane load pick and the hot-job assignment). It was never set,
   so the position details showed no "Picked On" and the archive stored the default.

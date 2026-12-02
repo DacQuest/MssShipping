@@ -5,6 +5,7 @@ using System.Threading;
 using DacQuest.DFX.Core.Services;
 using DacQuest.DFX.Core.Configuration;
 using DacQuest.DFX.Core;
+using DacQuest.DFX.Core.Messaging;
 using DacQuest.DFX.Devices.Tags;
 using DacQuest.DFX.Devices;
 using Mss.Collections;
@@ -476,7 +477,13 @@ namespace Mss.Services
                                 break;
 
                         }
-                        _ = device.WriteTag(plcMonitorItem.RoleName, newValue);
+                        if (!device.WriteTag(plcMonitorItem.RoleName, newValue))
+                        {
+                            XSystemEvent.Publish(
+                                Constant.PlcTagsName,
+                                XSystemEventLevel.Warning,
+                                $"Manual write to PLC tag '{plcMonitorItem.TagName}' on device '{plcMonitorItem.DeviceName}' failed; the PLC was not written.");
+                        }
                     }
                 }
             }
@@ -563,11 +570,23 @@ namespace Mss.Services
         //             return true;
         //         }
 
-        //protected override void AutoSubscribe()
-        //{
-        //    // base class MUST be called if this override is used
-        //    base.AutoSubscribe();
-        //}
+        protected override void AutoSubscribe()
+        {
+            // base class MUST be called if this override is used
+            base.AutoSubscribe();
+
+            // PlcTagWriteForm pings before marking a tag for writing, so a manual write
+            // with this service stopped is refused instead of silently lost (LapShipping audit S11).
+            Subscribe(
+                Constant.PlcTagServicePingMessageTopicName,
+                _Ping_OnMessage,
+                XMessageScopes.All);
+        }
+
+        private void _Ping_OnMessage(object sender, XMessageEventArgs e)
+        {
+            e.MessageData.PublishResponse(new XStringMessageData(ConfigurationItem.Name));
+        }
 
         //public override bool CanStop => true;
 
