@@ -15,6 +15,8 @@ namespace Mss.Collections
 {
     public class Broadcast : XSharedDictionary<string, BroadcastItem>
     {
+        private bool _gapErrorReported;
+
         protected override void RegisterCustomQueries()
         {
             RegisterCustomQuery(Constant.CurrentBroadcastQuery, _CurrentBroadcastQuery);
@@ -69,10 +71,11 @@ namespace Mss.Collections
             string lastCsnReleased,
             int largestRotationReceived)
         {
+            bool touch = false;
             _ = Lock();
             try
             {
-                _InsertMissingBroadcasts(
+                touch = _InsertMissingBroadcasts(
                     lastCsnReleased,
                     largestRotationReceived);
                 return _GetCurrentBroadcastItems(
@@ -82,50 +85,150 @@ namespace Mss.Collections
             finally
             {
                 Unlock();
+                if (touch)
+                {
+                    // Placeholders are written without per-item change notifications;
+                    // one Touch refreshes every proxy instead
+                    Touch();
+                }
             }
         }
 
-        private void _InsertMissingBroadcasts(
+        /// <summary>
+        /// Replaces every rotation after lastCsnReleased, up to largestRotationReceived, that has
+        /// no valid broadcast records with a placeholder. Must be called from within a Lock().
+        /// Returns true when the collection changed.
+        /// </summary>
+        private bool _InsertMissingBroadcasts(
             string lastCsnReleased,
             int largestRotationReceived)
         {
-            IEnumerable<BroadcastItem> broadcastItems = _GetCurrentBroadcastItems(
-                lastCsnReleased,
-                largestRotationReceived).OrderBy(b => b.Csn);
-
-            if (!broadcastItems.Any())
+            if (!_IsGapFillable(lastCsnReleased, largestRotationReceived, ItemCount))
             {
-                return;
-            }
-
-            int currentRotation = BroadcastItem.SequenceFromCsn(lastCsnReleased);
-            if (lastCsnReleased.Right(1) == Constant.VehicleRow2CsnSuffix)
-            {
-                string matchingRow1Csn = BroadcastItem.MakeCsn(currentRotation, Constant.VehicleRow1CsnSuffix);
-                BroadcastItem matchingRow1BroadcastItem = broadcastItems.SingleOrDefault(b => b.Csn == matchingRow1Csn);
-                if (matchingRow1BroadcastItem == null)
+                // Called often; report once until the gap can be filled again
+                if (!_gapErrorReported)
                 {
-                    _AddPlaceholderBroadcastItem(currentRotation);
+                    _gapErrorReported = true;
+                    XSystemEvent.Publish(
+                        nameof(GetCurrentBroadcastItems),
+                        XSystemEventLevel.Error,
+                        $"Last CSN Released {lastCsnReleased} is more than {ItemCount} rotations behind Largest Rotation Received {largestRotationReceived}. "
+                        + "Missing broadcasts are not added until this is corrected.");
                 }
+                return false;
+            }
+            _gapErrorReported = false;
+
+            List<BroadcastItem> currentItems = _GetCurrentBroadcastItems(
+                lastCsnReleased,
+                largestRotationReceived);
+            List<int> rotations = _FindRotationsNeedingPlaceholder(
+                currentItems,
+                lastCsnReleased,
+                largestRotationReceived);
+            if (rotations.Count == 0)
+            {
+                return false;
             }
 
-            currentRotation++;
-            while (currentRotation <= largestRotationReceived)
+            bool changed = false;
+            int placeholderCount = 0;
+            foreach (int rotation in rotations)
             {
-                List<BroadcastItem> currentItems = broadcastItems
-                    .Where(b => b.Sequence == currentRotation)
+                List<BroadcastItem> rotationItems = currentItems
+                    .Where(b => b.Sequence == rotation)
                     .OrderBy(b => b.Csn)
                     .ToList();
-                if (!_AreValidRotationItems(currentRotation, currentItems))
+                foreach (BroadcastItem rotationItem in rotationItems)
                 {
-                    foreach (BroadcastItem currentItem in currentItems)
-                    {
-                        _ = Remove(currentItem.Csn);
-                    }
-                    _AddPlaceholderBroadcastItem(currentRotation);
+                    _ = Remove(rotationItem.Csn, true);
+                    changed = true;
                 }
-                currentRotation++;
+
+                BroadcastItem placeholder = _CreatePlaceholderBroadcastItem(rotation);
+                if (!Update(placeholder.Csn, placeholder, true))
+                {
+                    // The collection is full (Update has published why); the rest would fail too
+                    XSystemEvent.Publish(
+                        nameof(GetCurrentBroadcastItems),
+                        XSystemEventLevel.Error,
+                        $"Failed to add a {placeholder.Status} placeholder for rotation {rotation}; "
+                        + $"{rotations.Count - placeholderCount} rotations were not repaired.");
+                    break;
+                }
+                changed = true;
+                placeholderCount++;
+
+                if (rotationItems.Count > 0)
+                {
+                    // Received records are being thrown away; report each rotation
+                    XSystemEvent.Publish(
+                        nameof(GetCurrentBroadcastItems),
+                        XSystemEventLevel.Warning,
+                        $"Replaced incomplete rotation {rotation} ({string.Join(", ", rotationItems.Select(b => $"{b.Csn} {b.Status}"))}) "
+                        + $"with a {placeholder.Status} placeholder.");
+                }
             }
+            if (placeholderCount > 0)
+            {
+                XSystemEvent.Publish(
+                    nameof(GetCurrentBroadcastItems),
+                    XSystemEventLevel.Warning,
+                    $"Added {placeholderCount} placeholder broadcasts (rotations {rotations[0]} to {rotations[placeholderCount - 1]}) during secondary check.");
+            }
+            return changed;
+        }
+
+        /// <summary>
+        /// A gap larger than the collection's capacity can't be filled with placeholders;
+        /// it means LastCsnReleased or LargestRotationReceived is wrong (edited, or from another day).
+        /// </summary>
+        private static bool _IsGapFillable(
+            string lastCsnReleased,
+            int largestRotationReceived,
+            int capacity)
+        {
+            return largestRotationReceived - BroadcastItem.SequenceFromCsn(lastCsnReleased) <= capacity;
+        }
+
+        /// <summary>
+        /// Returns, in order, every rotation after lastCsnReleased, up to largestRotationReceived,
+        /// whose records in currentItems aren't valid (see _AreValidRotationItems), plus the
+        /// last released rotation when only its Row 2 (B) was released and its Row 1 (F) is missing.
+        /// </summary>
+        private static List<int> _FindRotationsNeedingPlaceholder(
+            List<BroadcastItem> currentItems,
+            string lastCsnReleased,
+            int largestRotationReceived)
+        {
+            List<int> rotations = new List<int>();
+            if (currentItems.Count == 0)
+            {
+                return rotations;
+            }
+
+            int lastRotationReleased = BroadcastItem.SequenceFromCsn(lastCsnReleased);
+            if (lastCsnReleased.Right(1) == Constant.VehicleRow2CsnSuffix)
+            {
+                string matchingRow1Csn = BroadcastItem.MakeCsn(lastRotationReleased, Constant.VehicleRow1CsnSuffix);
+                if (!currentItems.Any(b => b.Csn == matchingRow1Csn))
+                {
+                    rotations.Add(lastRotationReleased);
+                }
+            }
+
+            ILookup<int, BroadcastItem> itemsByRotation = currentItems.ToLookup(b => b.Sequence);
+            for (int rotation = lastRotationReleased + 1; rotation <= largestRotationReceived; rotation++)
+            {
+                List<BroadcastItem> rotationItems = itemsByRotation[rotation]
+                    .OrderBy(b => b.Csn)
+                    .ToList();
+                if (!_AreValidRotationItems(rotation, rotationItems))
+                {
+                    rotations.Add(rotation);
+                }
+            }
+            return rotations;
         }
 
         /// <summary>
@@ -162,14 +265,13 @@ namespace Mss.Collections
         }
 
         /// <summary>
-        /// Adds a Skip placeholder for an auto-skip rotation, otherwise a Missing placeholder.
+        /// A Skip placeholder for an auto-skip rotation, otherwise a Missing placeholder.
         /// </summary>
-        private void _AddPlaceholderBroadcastItem(int rotation)
+        private static BroadcastItem _CreatePlaceholderBroadcastItem(int rotation)
         {
-            BroadcastItem placeholder = BroadcastItem.AutoSkipFromRotation(rotation)
+            return BroadcastItem.AutoSkipFromRotation(rotation)
                 ? BroadcastItem.CreateSkipBroadcastItem(rotation)
                 : BroadcastItem.CreateMissingBroadcastItem(rotation);
-            this[placeholder.Csn] = placeholder;
         }
 
 //         private void _HandleMissingMatchingRow1Csn(string csn, string matchingRow1Csn)

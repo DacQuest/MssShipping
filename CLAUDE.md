@@ -167,6 +167,14 @@ Verified against the code at aca27d5.
   sets every unfilled position to Waiting). `TrailerLoad` auto-accepts from the PLC
   level-completed tags, so with a closed load it waits in `AwaitingLoadAccepted`. A load closed
   and then reopened may also need a manual Accept, if `TrailerLoad` moved on meanwhile.
+- **Missing broadcasts (2026-12-03):** `Broadcast._InsertMissingBroadcasts` runs on every
+  `GetCurrentBroadcastItems` call. It replaces each rotation whose records aren't valid
+  (`_AreValidRotationItems`) with a Skip or Missing placeholder, as before. It now refuses to fill
+  a gap larger than the collection's `ItemCount` and logs one Error. It writes without per-item
+  change notifications and Touches once after the unlock. It logs a Warning for each rotation
+  whose received records it throws away, one summary Warning for the placeholders added, and an
+  Error if the collection is full. The decision logic is the static
+  `_FindRotationsNeedingPlaceholder`, tested in `BroadcastTests`.
 
 ## Keeping this file fresh
 Update this file in the same session whenever source changes alter the facts above **or** your
