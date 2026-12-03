@@ -272,11 +272,13 @@ namespace Mss.Collections
                             }
                         }
                     }
-                    if (binItem != null)
-                    {
-                        binItem.BinStatus = BinStatus.GetAllocated;
-                        this[binItem.NodeIndex] = binItem;
-                    }
+                }
+                // Every mode allocates the bin it found, Closest included (LapShipping audit
+                // S12), so the next position's search can't choose the same pallet.
+                if (binItem != null)
+                {
+                    binItem.BinStatus = BinStatus.GetAllocated;
+                    this[binItem.NodeIndex] = binItem;
                 }
                 return binItem != null;
             }
@@ -822,6 +824,22 @@ namespace Mss.Collections
 //             }
 //         }
 
+        /// <summary>
+        /// Whether a bin's pallet counts as available when shortages are calculated. It matches
+        /// the load pick queries in <see cref="TryAllocateLoadPick"/>, so an Audit bin doesn't
+        /// count: no crane picks from it (LapShipping audit S12).
+        /// </summary>
+        public static bool IsPickableForShortages(BinItem binItem)
+        {
+            PalletItem palletItem = binItem.Pallet;
+            return binItem.BinStatus == BinStatus.Pickable
+                && (palletItem.Status == PalletStatus.OK
+                    || palletItem.Status == PalletStatus.Reserved)
+                && !binItem.Audit
+                && !binItem.Disabled
+                && !binItem.NotUsable;
+        }
+
         public Dictionary<string, int> GetPickableSkuCounts(
             out List<PalletPickModeKeys> reservedPalletKeys)
         {
@@ -831,16 +849,7 @@ namespace Mss.Collections
             _ = Lock();
             try
             {
-                IEnumerable<BinItem> pickableBins = this
-                    .Where(b =>
-                    {
-                        PalletItem palletItem = b.Pallet;
-                        return b.BinStatus == BinStatus.Pickable
-                            && (palletItem.Status == PalletStatus.OK
-                                || palletItem.Status == PalletStatus.Reserved)
-                            && !b.Disabled
-                            && !b.NotUsable;
-                    });
+                IEnumerable<BinItem> pickableBins = this.Where(IsPickableForShortages);
                 foreach (BinItem pickableBin in pickableBins)
                 {
                     PalletItem pallet = pickableBin.Pallet;
