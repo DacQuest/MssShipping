@@ -3774,6 +3774,15 @@ namespace Mss.Data
                 using (SqlConnection connection = new SqlConnection(connectionString))
                 {
                     connection.Open();
+                    // Accept sends this with every collection lock held (LapShipping audit S3), so an
+                    // insert blocked by another session's locks on the SHIP_Load* tables fails after
+                    // this long, and the transaction rolls back, instead of waiting up to the 30 s
+                    // command timeout while cranes and lines wait too. It applies to this connection
+                    // only: the pool resets LOCK_TIMEOUT before reusing it.
+                    using (SqlCommand lockTimeoutCommand = new SqlCommand($"SET LOCK_TIMEOUT {Constant.MesLockTimeoutMilliseconds};", connection))
+                    {
+                        _ = lockTimeoutCommand.ExecuteNonQuery();
+                    }
                     // Header, details and queue row in one transaction: returning or throwing before
                     // Commit() rolls all of them back when the transaction is disposed, so a failed
                     // send leaves no header or details in MES for the retried Accept to duplicate.

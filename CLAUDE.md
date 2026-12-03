@@ -142,7 +142,8 @@ Verified against the code at aca27d5.
   true without inserting. `_WriteLoadDataToMes` writes `SHIP_LoadHeader`, the `SHIP_LoadDetail` rows and
   the `SHIP_LoadQueue` row in one transaction; before, a failure partway left a header and details
   (no queue row) in MES, and the retry wrote a second header. The MES send is plain INSERTs on the
-  MES connection, under `_LockAll`, with no lock timeout.
+  MES connection, under `_LockAll`; it sets `SET LOCK_TIMEOUT` (`Constant.MesLockTimeoutMilliseconds`,
+  5 s) right after `Open`, so a blocked insert fails and rolls back instead of waiting up to 30 s.
 - **PickedOn (2026-11-29, ported from LapShipping audit S10):** `LoadItem.PickedOn` is set when a
   position takes its pallet (the crane load pick and the hot-job assignment). It was never set,
   so the position details showed no "Picked On" and the archive stored the default.
