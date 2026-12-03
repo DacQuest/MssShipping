@@ -134,9 +134,15 @@ Verified against the code at aca27d5.
   does. Before, Dapper opened a pooled connection per insert and each insert committed on its own, so
   a failure partway left a partial archive. A blocked insert now fails (error 1222) and rolls the whole
   archive back. The explicit `Open` is needed for the timeout too: the pool's `sp_reset_connection`
-  resets `LOCK_TIMEOUT`. **Not changed:** Accept archives before `_SendLoadToMes`; if the MES send
-  fails, Accept fails but the archive stays, and a second Accept archives the load again. The MES send
-  under `_LockAll` has no lock timeout (its procedure wasn't reviewed).
+  resets `LOCK_TIMEOUT`.
+  Accept archives before `_SendLoadToMes`, so a failed MES send leaves the load archived and the
+  operator's retried Accept used to archive it again (the archive tables have no unique `LoadNumber`).
+  Since 2026-12-02 `ArchiveLoadData` first checks for a `LoadArchive` row with that `LoadNumber` (load
+  numbers are unique: `NextLoadNumber` is max + 1) and, if found, logs a Notification and returns
+  true without inserting. `_WriteLoadDataToMes` writes `SHIP_LoadHeader`, the `SHIP_LoadDetail` rows and
+  the `SHIP_LoadQueue` row in one transaction; before, a failure partway left a header and details
+  (no queue row) in MES, and the retry wrote a second header. The MES send is plain INSERTs on the
+  MES connection, under `_LockAll`, with no lock timeout.
 - **PickedOn (2026-11-29, ported from LapShipping audit S10):** `LoadItem.PickedOn` is set when a
   position takes its pallet (the crane load pick and the hot-job assignment). It was never set,
   so the position details showed no "Picked On" and the archive stored the default.

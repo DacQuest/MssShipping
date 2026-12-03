@@ -3774,49 +3774,57 @@ namespace Mss.Data
                 using (SqlConnection connection = new SqlConnection(connectionString))
                 {
                     connection.Open();
-                    string sql = string.Format(
-                        "INSERT INTO SHIP_LoadHeader (LoadNo, Slug, StartedDTTM, FinishedDTTM, PalletCount, StartCSN, StopCSN, TrailerNo) "
-                            + " VALUES (              {0},    '{1}','{2}',       '{3}',        {4},         '{5}',    '{6}',   '{7}'); "
-                            + " SELECT Convert(Int, SCOPE_IDENTITY());",
-                        loadNumber,
-                        slugLetter[0],
-                        startedOn.ToString("G"),
-                        completedOn.ToString("G"),
-                        loadItems.Count(),
-                        smallestCsn,
-                        largestCsn,
-                        trailerNumber);
-
-                    using (SqlCommand command = new SqlCommand(sql, connection))
+                    // Header, details and queue row in one transaction: returning or throwing before
+                    // Commit() rolls all of them back when the transaction is disposed, so a failed
+                    // send leaves no header or details in MES for the retried Accept to duplicate.
+                    using (SqlTransaction transaction = connection.BeginTransaction())
                     {
-                        headerID = (int)command.ExecuteScalar();
+                        string sql = string.Format(
+                            "INSERT INTO SHIP_LoadHeader (LoadNo, Slug, StartedDTTM, FinishedDTTM, PalletCount, StartCSN, StopCSN, TrailerNo) "
+                                + " VALUES (              {0},    '{1}','{2}',       '{3}',        {4},         '{5}',    '{6}',   '{7}'); "
+                                + " SELECT Convert(Int, SCOPE_IDENTITY());",
+                            loadNumber,
+                            slugLetter[0],
+                            startedOn.ToString("G"),
+                            completedOn.ToString("G"),
+                            loadItems.Count(),
+                            smallestCsn,
+                            largestCsn,
+                            trailerNumber);
 
-                        foreach (LoadItem loadItem in loadItems)
+                        using (SqlCommand command = new SqlCommand(sql, connection, transaction))
                         {
-                            BroadcastItem broadcast = loadItem.Broadcast;
-                            PalletItem pallet = loadItem.Pallet;
+                            headerID = (int)command.ExecuteScalar();
 
-                            if (pallet.Sku != Constant.Row1EmptyPalletSku
-                                && pallet.Sku != Constant.Row2EmptyPalletSku)
+                            foreach (LoadItem loadItem in loadItems)
                             {
-                                sql = string.Format(
-                                    "INSERT INTO SHIP_LoadDetail (HeaderID, VIN,  VehicleRow, PalletSKU, JobID, Rotation) "
-                                        + " VALUES (              {0},      '{1}',{2},        '{3}',     '{4}', {5});",
-                                    headerID,
-                                    broadcast.Vin,
-                                    (int)pallet.VehicleRow,
-                                    pallet.Sku,
-                                    pallet.JobID,
-                                    broadcast.Sequence);
-                                command.CommandText = sql;
-                                _ = command.ExecuteNonQuery();
+                                BroadcastItem broadcast = loadItem.Broadcast;
+                                PalletItem pallet = loadItem.Pallet;
+
+                                if (pallet.Sku != Constant.Row1EmptyPalletSku
+                                    && pallet.Sku != Constant.Row2EmptyPalletSku)
+                                {
+                                    sql = string.Format(
+                                        "INSERT INTO SHIP_LoadDetail (HeaderID, VIN,  VehicleRow, PalletSKU, JobID, Rotation) "
+                                            + " VALUES (              {0},      '{1}',{2},        '{3}',     '{4}', {5});",
+                                        headerID,
+                                        broadcast.Vin,
+                                        (int)pallet.VehicleRow,
+                                        pallet.Sku,
+                                        pallet.JobID,
+                                        broadcast.Sequence);
+                                    command.CommandText = sql;
+                                    _ = command.ExecuteNonQuery();
+                                }
                             }
                         }
-                    }
-                    using (SqlCommand command = new SqlCommand("INSERT INTO [SHIP_LoadQueue] (HeaderID) VALUES (@HeaderID)", connection))
-                    {
-                        _ = command.Parameters.AddWithValue("@HeaderID", headerID);
-                        _ = command.ExecuteNonQuery();
+                        using (SqlCommand command = new SqlCommand("INSERT INTO [SHIP_LoadQueue] (HeaderID) VALUES (@HeaderID)", connection, transaction))
+                        {
+                            _ = command.Parameters.AddWithValue("@HeaderID", headerID);
+                            _ = command.ExecuteNonQuery();
+                        }
+
+                        transaction.Commit();
                     }
                     error = null;
                     return true;

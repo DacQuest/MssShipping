@@ -13,6 +13,7 @@ using Mss.Common;
 using Mss.Collections;
 using System.Data;
 using DacQuest.DFX.Core.Configuration;
+using DacQuest.DFX.Core.SystemEvents;
 using Dapper;
 
 namespace Mss.Data.LoadArchive
@@ -188,6 +189,22 @@ namespace Mss.Data.LoadArchive
                     _ = connection.Execute($"SET LOCK_TIMEOUT {Constant.ArchiveLockTimeoutMilliseconds};");
                     using (IDbTransaction transaction = connection.BeginTransaction())
                     {
+                        // Accept archives before it sends the load to MES, so after a failed MES
+                        // send the load is already archived, and the retried Accept must not
+                        // archive it again. Load numbers are unique (NextLoadNumber).
+                        if (connection.ExecuteScalar<int>(
+                            "SELECT COUNT(*) FROM LoadArchive WHERE LoadNumber = @LoadNumber;",
+                            new { loadArchive.LoadNumber },
+                            transaction) > 0)
+                        {
+                            XSystemEvent.Publish(
+                                "Archive Load Data",
+                                XSystemEventLevel.Notification,
+                                $"Load {loadArchive.LoadNumber} is already archived; not archived again.");
+                            error = string.Empty;
+                            return true;
+                        }
+
                         // Not in using blocks: a repository's Dispose() disposes the connection
                         // it was given, which every repository here shares.
                         LoadArchiveRepository loadRepository = new LoadArchiveRepository(connection);
