@@ -354,6 +354,72 @@ namespace Mss.Collections
                 largestBroadcastReceived).Count;
         }
 
+        /// <summary>
+        /// Stores the items in order with <paramref name="tryStore"/> and stops at the first
+        /// one that isn't stored (the collection is full), so nothing after it is stored
+        /// either. Returns the CSNs stored (LapShipping audit S12).
+        /// </summary>
+        public static List<string> StoreInOrder(
+            IEnumerable<BroadcastItem> broadcastItems,
+            Func<BroadcastItem, bool> tryStore)
+        {
+            List<string> storedCsns = new List<string>();
+            foreach (BroadcastItem broadcastItem in broadcastItems)
+            {
+                if (!tryStore(broadcastItem))
+                {
+                    break;
+                }
+                storedCsns.Add(broadcastItem.Csn);
+            }
+            return storedCsns;
+        }
+
+        /// <summary>
+        /// The Largest Rotation Received after the first <paramref name="storedCount"/> of
+        /// <paramref name="broadcastItems"/> were stored: the larger of
+        /// <paramref name="largestRotationReceived"/> and every stored rotation none of whose
+        /// items in the batch was left unstored. A rotation with Row 1 stored and Row 2 not
+        /// stays above it, because _InsertMissingBroadcasts would replace that incomplete
+        /// rotation with a placeholder; it is completed when MES sends it again
+        /// (LapShipping audit S12).
+        /// </summary>
+        public static int LargestStoredRotation(
+            int largestRotationReceived,
+            IList<BroadcastItem> broadcastItems,
+            int storedCount)
+        {
+            HashSet<int> unstoredRotations = new HashSet<int>(
+                broadcastItems
+                    .Skip(storedCount)
+                    .Select(b => b.Sequence));
+            int largestRotation = largestRotationReceived;
+            foreach (BroadcastItem broadcastItem in broadcastItems.Take(storedCount))
+            {
+                int rotation = broadcastItem.Sequence;
+                if (rotation > largestRotation
+                    && !unstoredRotations.Contains(rotation))
+                {
+                    largestRotation = rotation;
+                }
+            }
+            return largestRotation;
+        }
+
+        /// <summary>
+        /// The sources (MES queue rows) whose CSNs were all stored. A source with any CSN not
+        /// stored is left out, so it is fetched again (LapShipping audit S12).
+        /// </summary>
+        public static List<T> SelectFullyStored<T>(
+            IEnumerable<KeyValuePair<T, List<string>>> csnsBySource,
+            ICollection<string> storedCsns)
+        {
+            return csnsBySource
+                .Where(s => s.Value.All(storedCsns.Contains))
+                .Select(s => s.Key)
+                .ToList();
+        }
+
         public void PurgeOldBroadcast(ref bool touch)
         {
             _ = Lock();

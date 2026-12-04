@@ -189,7 +189,8 @@ namespace Mss.Services
                     systemSettingsItem.LastCsnReleased,
                     systemSettingsItem.LargestRotationReceived,
                     out List<BroadcastItem> broadcastItems,
-                    out List<BroadcastQueue> consumedQueueItems))
+                    out List<BroadcastQueue> rejectedQueueItems,
+                    out List<KeyValuePair<BroadcastQueue, List<string>>> receivedQueueItems))
                 {
                     // Nothing was marked processed, so the rows are fetched again next poll.
                     XSystemEvent.Publish(
@@ -198,15 +199,21 @@ namespace Mss.Services
                         "Failed to fetch Broadcast from MES");
                     return;
                 }
-                DataLayer.ReceiveBroadcast(broadcastItems);
+                HashSet<string> storedCsns = DataLayer.ReceiveBroadcast(broadcastItems);
                 // Only now mark the queue rows processed: if anything above failed, they
-                // are fetched again on the next poll instead of being lost.
-                if (!MesInterface.TryMarkBroadcastQueueProcessed(consumedQueueItems))
+                // are fetched again on the next poll instead of being lost. Mark only the
+                // rows rejected for good and the rows whose broadcasts were all stored; the
+                // rest (Broadcast collection full) are fetched again on a later poll
+                // (LapShipping audit S12).
+                List<BroadcastQueue> queueItemsToMark = rejectedQueueItems
+                    .Concat(Broadcast.SelectFullyStored(receivedQueueItems, storedCsns))
+                    .ToList();
+                if (!MesInterface.TryMarkBroadcastQueueProcessed(queueItemsToMark))
                 {
                     XSystemEvent.Publish(
                         $"{ConfigurationItem.Name}.{nameof(_FetchBroadcast)}",
                         XSystemEventLevel.Warning,
-                        $"{consumedQueueItems.Count} MES broadcast queue row(s) could not be marked processed. They will be fetched again; unreleased CSNs are overwritten with the same data.");
+                        $"{queueItemsToMark.Count} MES broadcast queue row(s) could not be marked processed. They will be fetched again; unreleased CSNs are overwritten with the same data.");
                 }
             }
             catch (Exception x)

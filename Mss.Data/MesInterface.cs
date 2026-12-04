@@ -143,21 +143,25 @@ namespace Mss.Data
         }
 
         // Reads up to maxBroadcastNumbersToFetch unprocessed queue rows, oldest first.
-        // consumedQueueItems are the rows this fetch used up, either turned into broadcast
-        // items or rejected for good. They are NOT marked processed in MES here: the caller
-        // marks them with TryMarkBroadcastQueueProcessed after receiving the items, so a
-        // failure in between loses nothing (the rows are fetched again, and receiving an
-        // unreleased CSN twice just overwrites it). A row whose detail count looks wrong is
-        // left unprocessed, because MES may still be writing the details.
+        // rejectedQueueItems are the rows rejected for good; receivedQueueItems pairs each row
+        // turned into broadcast items with those items' CSNs (Row 1, and Row 2 if any).
+        // Neither is marked processed in MES here: the caller marks the rejected rows, and
+        // the received rows whose broadcasts it stored in full (LapShipping audit S12), with
+        // TryMarkBroadcastQueueProcessed after receiving the items, so a failure in between
+        // loses nothing (the rows are fetched again, and receiving an unreleased CSN twice
+        // just overwrites it). A row whose detail count looks wrong is left unprocessed,
+        // because MES may still be writing the details.
         public static bool TryFetchBroadcast(
             int maxBroadcastNumbersToFetch,
             string lastCsnReleased,
             int largestRotationReceived,
             out List<BroadcastItem> broadcastItems,
-            out List<BroadcastQueue> consumedQueueItems)
+            out List<BroadcastQueue> rejectedQueueItems,
+            out List<KeyValuePair<BroadcastQueue, List<string>>> receivedQueueItems)
         {
             broadcastItems = new List<BroadcastItem>();
-            consumedQueueItems = new List<BroadcastQueue>();
+            rejectedQueueItems = new List<BroadcastQueue>();
+            receivedQueueItems = new List<KeyValuePair<BroadcastQueue, List<string>>>();
 
             try
             {
@@ -215,7 +219,7 @@ namespace Mss.Data
                                 nameof(MesInterface),
                                 XSystemEventLevel.Error,
                                 $"MES Broadcast Header ID {pendingItem.HeaderID} has no header data. Queue row {pendingItem.QueueID} marked processed.");
-                            _Consume(pendingItem, consumedQueueItems);
+                            _Consume(pendingItem, rejectedQueueItems);
                             continue;
                         }
                         List<BroadcastDetail> details = header.BroadcastDetails;
@@ -236,7 +240,7 @@ namespace Mss.Data
                                 nameof(TryFetchBroadcast),
                                 XSystemEventLevel.Error,
                                 $"HeaderID {header.HeaderID} does not have exactly one Row 1 Detail in the SHIPBroadcastDetails table. Queue row {pendingItem.QueueID} marked processed.");
-                            _Consume(pendingItem, consumedQueueItems);
+                            _Consume(pendingItem, rejectedQueueItems);
                             continue;
                         }
                         BroadcastDetail row2Detail = null;
@@ -247,7 +251,7 @@ namespace Mss.Data
                                 nameof(TryFetchBroadcast),
                                 XSystemEventLevel.Error,
                                 $"HeaderID {header.HeaderID} does not have exactly one Row 2 Detail in the SHIPBroadcastDetails table. Queue row {pendingItem.QueueID} marked processed.");
-                            _Consume(pendingItem, consumedQueueItems);
+                            _Consume(pendingItem, rejectedQueueItems);
                             continue;
                         }
 
@@ -262,7 +266,7 @@ namespace Mss.Data
                                     nameof(MesInterface),
                                     XSystemEventLevel.Warning,
                                     $"Received a Rotation Number {rotationNumber} which is smaller than or equal to the rotation of the LastCsnReleased {lastCsnReleased}. Broadcast record discarded.");
-                                _Consume(pendingItem, consumedQueueItems);
+                                _Consume(pendingItem, rejectedQueueItems);
                                 continue;
                             }
                             outOfOrder = true;
@@ -321,15 +325,19 @@ namespace Mss.Data
 
                         BroadcastItem row1BroadcastItem = _CreateBroadcastItem(header, row1Detail, VehicleRow.Row1);
                         broadcastItems.Add(row1BroadcastItem);
+                        List<string> rowCsns = new List<string> { row1BroadcastItem.Csn };
                         if (row2Detail != null)
                         {
-                            broadcastItems.Add(_CreateBroadcastItem(header, row2Detail, VehicleRow.Row2));
+                            BroadcastItem row2BroadcastItem = _CreateBroadcastItem(header, row2Detail, VehicleRow.Row2);
+                            broadcastItems.Add(row2BroadcastItem);
+                            rowCsns.Add(row2BroadcastItem.Csn);
                         }
                         if (row1BroadcastItem.Sequence > largestRotationReceived)
                         {
                             largestRotationReceived = row1BroadcastItem.Sequence;
                         }
-                        _Consume(pendingItem, consumedQueueItems);
+                        _SetProcessed(pendingItem);
+                        receivedQueueItems.Add(new KeyValuePair<BroadcastQueue, List<string>>(pendingItem, rowCsns));
                     }
                 }
                 return true;
@@ -373,15 +381,22 @@ namespace Mss.Data
             };
         }
 
-        private static void _Consume(BroadcastQueue queueItem, List<BroadcastQueue> consumedQueueItems)
+        private static void _Consume(BroadcastQueue queueItem, List<BroadcastQueue> rejectedQueueItems)
+        {
+            _SetProcessed(queueItem);
+            rejectedQueueItems.Add(queueItem);
+        }
+
+        // Sets the values TryMarkBroadcastQueueProcessed writes; nothing reaches MES until then.
+        private static void _SetProcessed(BroadcastQueue queueItem)
         {
             queueItem.Processed = true;
             queueItem.ProcessedOn = DateTime.Now;
-            consumedQueueItems.Add(queueItem);
         }
 
-        // Marks the rows TryFetchBroadcast consumed as processed in MES. Call it only after
-        // the broadcast items have been received.
+        // Marks rows from TryFetchBroadcast as processed in MES. Call it only after the
+        // broadcast items have been received, and only with rows rejected for good or whose
+        // broadcasts were all stored.
         public static bool TryMarkBroadcastQueueProcessed(List<BroadcastQueue> queueItems)
         {
             if (queueItems.Count == 0)

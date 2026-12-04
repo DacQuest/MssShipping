@@ -355,6 +355,187 @@ namespace Mss.Tests
 
         #endregion
 
+        #region StoreInOrder
+
+        [TestMethod]
+        public void StoreInOrder_AllFit_StoresAll()
+        {
+            List<BroadcastItem> items = _MakeRotations(NormalRotation, 3);
+
+            List<string> stored = Broadcast.StoreInOrder(items, b => true);
+
+            CollectionAssert.AreEqual(_Csns(items), stored);
+        }
+
+        [TestMethod]
+        public void StoreInOrder_ThirdDoesNotFit_StopsThere()
+        {
+            List<BroadcastItem> items = _MakeRotations(NormalRotation, 5);
+            List<string> tried = new List<string>();
+
+            List<string> stored = Broadcast.StoreInOrder(
+                items,
+                b =>
+                {
+                    tried.Add(b.Csn);
+                    return b.Csn != items[2].Csn;
+                });
+
+            CollectionAssert.AreEqual(new List<string> { items[0].Csn, items[1].Csn }, stored);
+            CollectionAssert.AreEqual(new List<string> { items[0].Csn, items[1].Csn, items[2].Csn }, tried);
+        }
+
+        [TestMethod]
+        public void StoreInOrder_FirstDoesNotFit_StoresNone()
+        {
+            List<BroadcastItem> items = _MakeRotations(NormalRotation, 2);
+
+            List<string> stored = Broadcast.StoreInOrder(items, b => false);
+
+            Assert.AreEqual(0, stored.Count);
+        }
+
+        [TestMethod]
+        public void StoreInOrder_NoItems_StoresNone()
+        {
+            List<string> stored = Broadcast.StoreInOrder(new List<BroadcastItem>(), b => true);
+
+            Assert.AreEqual(0, stored.Count);
+        }
+
+        #endregion
+
+        #region LargestStoredRotation
+
+        [TestMethod]
+        public void LargestStoredRotation_AllStored_IsLargestRotation()
+        {
+            List<BroadcastItem> items = _MakeRotations(NormalRotation, 3);
+
+            int largest = Broadcast.LargestStoredRotation(NormalRotation - 1, items, items.Count);
+
+            Assert.AreEqual(NormalRotation + 2, largest);
+        }
+
+        [TestMethod]
+        public void LargestStoredRotation_NoneStored_Unchanged()
+        {
+            List<BroadcastItem> items = _MakeRotations(NormalRotation, 3);
+
+            int largest = Broadcast.LargestStoredRotation(NormalRotation - 1, items, 0);
+
+            Assert.AreEqual(NormalRotation - 1, largest);
+        }
+
+        [TestMethod]
+        public void LargestStoredRotation_StoppedBetweenRotations_IsLastStoredRotation()
+        {
+            List<BroadcastItem> items = _MakeRotations(NormalRotation, 3);
+
+            int largest = Broadcast.LargestStoredRotation(NormalRotation - 1, items, 2);
+
+            Assert.AreEqual(NormalRotation + 1, largest);
+        }
+
+        [TestMethod]
+        public void LargestStoredRotation_Row2NotStored_RotationNotCounted()
+        {
+            // Rotation N in full, then N+1 Row 1 stored and its Row 2 not.
+            List<BroadcastItem> items = new List<BroadcastItem>
+            {
+                _MakeItem(NormalRotation, Constant.VehicleRow1CsnSuffix, BroadcastStatus.OK, 2),
+                _MakeItem(NormalRotation, Constant.VehicleRow2CsnSuffix, BroadcastStatus.OK, 2),
+                _MakeItem(NormalRotation + 1, Constant.VehicleRow1CsnSuffix, BroadcastStatus.OK, 2),
+                _MakeItem(NormalRotation + 1, Constant.VehicleRow2CsnSuffix, BroadcastStatus.OK, 2)
+            };
+
+            int largest = Broadcast.LargestStoredRotation(NormalRotation - 1, items, 3);
+
+            Assert.AreEqual(NormalRotation, largest);
+        }
+
+        [TestMethod]
+        public void LargestStoredRotation_PlaceholdersStoredRowNot_IsLastPlaceholder()
+        {
+            // Placeholders for N and N+1 (a gap), then the row for N+2, which didn't fit.
+            List<BroadcastItem> items = new List<BroadcastItem>
+            {
+                _MakeItem(NormalRotation, Constant.VehicleRow1CsnSuffix, BroadcastStatus.Missing, 0),
+                _MakeItem(NormalRotation + 1, Constant.VehicleRow1CsnSuffix, BroadcastStatus.Missing, 0),
+                _MakeItem(NormalRotation + 2, Constant.VehicleRow1CsnSuffix, BroadcastStatus.OK, 1)
+            };
+
+            int largest = Broadcast.LargestStoredRotation(NormalRotation - 1, items, 2);
+
+            Assert.AreEqual(NormalRotation + 1, largest);
+        }
+
+        [TestMethod]
+        public void LargestStoredRotation_NeverGoesDown()
+        {
+            List<BroadcastItem> items = _MakeRotations(NormalRotation, 2);
+
+            int largest = Broadcast.LargestStoredRotation(NormalRotation + 10, items, items.Count);
+
+            Assert.AreEqual(NormalRotation + 10, largest);
+        }
+
+        #endregion
+
+        #region SelectFullyStored
+
+        [TestMethod]
+        public void SelectFullyStored_KeepsOnlySourcesWithEveryCsnStored()
+        {
+            List<KeyValuePair<string, List<string>>> csnsBySource = new List<KeyValuePair<string, List<string>>>
+            {
+                new KeyValuePair<string, List<string>>("row1", new List<string> { "A1", "A2" }),
+                new KeyValuePair<string, List<string>>("row2", new List<string> { "B1", "B2" }),
+                new KeyValuePair<string, List<string>>("row3", new List<string> { "C1" })
+            };
+            HashSet<string> storedCsns = new HashSet<string> { "A1", "A2", "B1" };
+
+            List<string> selected = Broadcast.SelectFullyStored(csnsBySource, storedCsns);
+
+            CollectionAssert.AreEqual(new List<string> { "row1" }, selected);
+        }
+
+        [TestMethod]
+        public void SelectFullyStored_NothingStored_SelectsNone()
+        {
+            List<KeyValuePair<string, List<string>>> csnsBySource = new List<KeyValuePair<string, List<string>>>
+            {
+                new KeyValuePair<string, List<string>>("row1", new List<string> { "A1" })
+            };
+
+            List<string> selected = Broadcast.SelectFullyStored(csnsBySource, new HashSet<string>());
+
+            Assert.AreEqual(0, selected.Count);
+        }
+
+        #endregion
+
+        // One single-row broadcast per rotation, from firstRotation up.
+        private static List<BroadcastItem> _MakeRotations(int firstRotation, int count)
+        {
+            List<BroadcastItem> items = new List<BroadcastItem>();
+            for (int i = 0; i < count; i++)
+            {
+                items.Add(_MakeItem(firstRotation + i, Constant.VehicleRow1CsnSuffix, BroadcastStatus.OK, 1));
+            }
+            return items;
+        }
+
+        private static List<string> _Csns(List<BroadcastItem> items)
+        {
+            List<string> csns = new List<string>();
+            foreach (BroadcastItem item in items)
+            {
+                csns.Add(item.Csn);
+            }
+            return csns;
+        }
+
         private static BroadcastItem _MakeItem(
             int rotation,
             string csnSuffix,

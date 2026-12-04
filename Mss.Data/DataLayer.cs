@@ -198,36 +198,57 @@ namespace Mss.Data
 
         #region General
 
-        public void ReceiveBroadcast(List<BroadcastItem> broadcastItems)
+        /// <summary>
+        /// Stores the broadcast items in order, stopping at the first one that doesn't fit,
+        /// and returns the CSNs stored. LargestRotationReceived goes up only to the last
+        /// rotation stored in full, so the rest are fetched again from MES once the purge
+        /// frees space (LapShipping audit S12).
+        /// </summary>
+        public HashSet<string> ReceiveBroadcast(List<BroadcastItem> broadcastItems)
         {
-            if (broadcastItems.Count() == 0)
+            HashSet<string> storedCsns = new HashSet<string>();
+            if (broadcastItems.Count == 0)
             {
-                return;
+                return storedCsns;
             }
 
             _LockAll();
-            int largestRotationReceived = _systemSettings.LargestRotationReceived;
+            int oldLargestRotationReceived = _systemSettings.LargestRotationReceived;
+            int largestRotationReceived = oldLargestRotationReceived;
             bool touch = false;
             try
             {
                 _broadcast.PurgeOldBroadcast(ref touch);
-                foreach (BroadcastItem broadcastItem in broadcastItems)
+                List<string> stored = Broadcast.StoreInOrder(
+                    broadcastItems,
+                    b => _broadcast.Update(b.Csn, b, true));
+                storedCsns.UnionWith(stored);
+                largestRotationReceived = Broadcast.LargestStoredRotation(
+                    oldLargestRotationReceived,
+                    broadcastItems,
+                    stored.Count);
+                if (stored.Count > 0)
                 {
-                    _ = _broadcast.Update(broadcastItem.Csn, broadcastItem, true);
-                    if (broadcastItem.Sequence > largestRotationReceived)
-                    {
-                        largestRotationReceived = broadcastItem.Sequence;
-                    }
                     touch = true;
+                }
+                if (stored.Count < broadcastItems.Count)
+                {
+                    XSystemEvent.Publish(
+                        nameof(ReceiveBroadcast),
+                        XSystemEventLevel.Error,
+                        $"The Broadcast collection is full: {broadcastItems.Count - stored.Count} of {broadcastItems.Count} broadcast(s) not stored, from CSN {broadcastItems[stored.Count].Csn}. They stay in MES and are fetched again once Shipped or Skip broadcasts can be purged.");
                 }
             }
             finally
             {
                 try
                 {
-                    if (touch)
+                    if (largestRotationReceived != oldLargestRotationReceived)
                     {
                         _systemSettings.LargestRotationReceived = largestRotationReceived;
+                    }
+                    if (touch)
+                    {
                         _broadcast.Touch();
                     }
                 }
@@ -236,6 +257,7 @@ namespace Mss.Data
                     _UnlockAll();
                 }
             }
+            return storedCsns;
         }
 
         public void ReceiveHoldCodes (List<HoldCodeItem> holdCodes)

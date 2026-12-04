@@ -175,6 +175,17 @@ Verified against the code at aca27d5.
   whose received records it throws away, one summary Warning for the placeholders added, and an
   Error if the collection is full. The decision logic is the static
   `_FindRotationsNeedingPlaceholder`, tested in `BroadcastTests`.
+- **Broadcast collection full (2026-12-04, ported from LapShipping audit S12):** `PurgeOldBroadcast`
+  frees only Shipped and Skip broadcasts, so about 2000 waiting or in-progress broadcasts fill the
+  collection. `ReceiveBroadcast` stores in order and stops at the first that doesn't fit
+  (`Broadcast.StoreInOrder`), and returns the stored CSNs. `LargestRotationReceived` goes up only to
+  the last rotation stored in full (`Broadcast.LargestStoredRotation`): a queue row gives one broadcast
+  (Row 1 only) or two (Row 1 and Row 2), and a rotation with Row 1 stored but not Row 2 must stay above
+  it, or `_InsertMissingBroadcasts` would replace it with a placeholder. `_FetchBroadcast` marks
+  processed in MES only rejected rows and rows whose broadcasts were all stored
+  (`Broadcast.SelectFullyStored`), so the rest are fetched again later. All three are tested in
+  `BroadcastTests`. Before, those rows were marked processed anyway and gap fill later turned them into
+  Missing placeholders, where release stopped.
 
 ## Keeping this file fresh
 Update this file in the same session whenever source changes alter the facts above **or** your
