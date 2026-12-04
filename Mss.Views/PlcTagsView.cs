@@ -54,10 +54,7 @@ namespace Mss.Views
 
 
 
-            foreach (string deviceName in _plcTagsProxy.Values.Select(p => p.DisplayName).Distinct().OrderBy(s => s))
-            {
-                toolStripDevicesComboBox.Items.Add(deviceName);
-            }
+            _AddNewDevices();
 
             _dgvTags.DataSource = _bindingSource;
             _dgvTags.AutoGenerateColumns = false;
@@ -273,7 +270,12 @@ namespace Mss.Views
 
         private void _PlcMonitorProxy_DataItemChanged(object sender, XDataItemChangedEventArgs e)
         {
-            if (((PlcTagItem)e.DataItem).DisplayName == _currentDeviceName)
+            string deviceName = ((PlcTagItem)e.DataItem).DisplayName;
+            if (!toolStripDevicesComboBox.Items.Contains(deviceName))
+            {
+                _AddNewDevices();
+            }
+            if (deviceName == _currentDeviceName)
             {
                 _UpdateGrid();
             }
@@ -281,7 +283,43 @@ namespace Mss.Views
 
         private void _PlcMonitorProxy_CollectionRefreshed(object sender, EventArgs e)
         {
+            _AddNewDevices();
             _UpdateGrid();
+        }
+
+        // Adds the devices the list doesn't have yet, in order, keeping the selection.
+        // PlcTagService (StartMode Manual) fills the PlcTags collection when it starts, so
+        // a view opened before that started with an empty list and stayed empty
+        // (LapShipping audit S12). Devices are never removed: the collection keeps its
+        // tags after the service stops.
+        private void _AddNewDevices()
+        {
+            List<string> deviceNames = _plcTagsProxy.Values
+                .Select(p => p.DisplayName)
+                .Distinct()
+                .OrderBy(s => s)
+                .ToList();
+            ComboBox.ObjectCollection items = toolStripDevicesComboBox.Items;
+            object selectedDevice = toolStripDevicesComboBox.SelectedItem;
+            foreach (string deviceName in deviceNames)
+            {
+                if (items.Contains(deviceName))
+                {
+                    continue;
+                }
+                int index = 0;
+                while (index < items.Count
+                    && string.Compare((string)items[index], deviceName, StringComparison.CurrentCulture) < 0)
+                {
+                    index++;
+                }
+                items.Insert(index, deviceName);
+            }
+            if (selectedDevice != null
+                && !Equals(toolStripDevicesComboBox.SelectedItem, selectedDevice))
+            {
+                toolStripDevicesComboBox.SelectedItem = selectedDevice;
+            }
         }
 
         private void _UpdateGrid()

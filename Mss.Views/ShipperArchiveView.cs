@@ -193,23 +193,40 @@ namespace Mss.Views
                         .ToList();
                     foreach (LoadArchive loadArchive in loadArchives)
                     {
-                        IEnumerable<LoadItemArchive> loadItems = loadItemRepository.FindAll(l => l.LoadArchiveID == loadArchive.ID);
+                        List<LoadItemArchive> loadItems = loadItemRepository
+                            .FindAll(l => l.LoadArchiveID == loadArchive.ID)
+                            .ToList();
 
-                        int minLoadItemArchiveID = loadItems.Min(l => l.ID);
-                        int maxLoadItemArchiveID = loadItems.Max(l => l.ID);
-
-                        IEnumerable<LoadBroadcastArchive> loadBroadcastArchives = broadcastRepository.FindAll(b =>
-                            b.LoadItemArchiveID >= minLoadItemArchiveID && b.LoadItemArchiveID <= maxLoadItemArchiveID);
-                        IEnumerable<LoadPalletArchive> loadPalletArchives = palletRepository.FindAll(p =>
-                            p.LoadItemArchiveID >= minLoadItemArchiveID && p.LoadItemArchiveID <= maxLoadItemArchiveID);
-
-                        foreach (LoadItemArchive loadItem in loadItems)
+                        // Any throw below made the view show no archives at all
+                        // (LapShipping audit S12). A load with no items has nothing to
+                        // fill: Min/Max of nothing threw.
+                        if (loadItems.Count > 0)
                         {
-                            loadItem.Broadcast = loadBroadcastArchives.SingleOrDefault(b => b.LoadItemArchiveID == loadItem.ID);
-                            loadItem.Pallet = loadPalletArchives.SingleOrDefault(p => p.LoadItemArchiveID == loadItem.ID);
+                            int minLoadItemArchiveID = loadItems.Min(l => l.ID);
+                            int maxLoadItemArchiveID = loadItems.Max(l => l.ID);
+
+                            // ToLookup and FirstOrDefault: a duplicate child row made
+                            // SingleOrDefault throw; a missing one gives null.
+                            ILookup<int, LoadBroadcastArchive> loadBroadcastArchives = broadcastRepository
+                                .FindAll(b => b.LoadItemArchiveID >= minLoadItemArchiveID && b.LoadItemArchiveID <= maxLoadItemArchiveID)
+                                .ToLookup(b => b.LoadItemArchiveID);
+                            ILookup<int, LoadPalletArchive> loadPalletArchives = palletRepository
+                                .FindAll(p => p.LoadItemArchiveID >= minLoadItemArchiveID && p.LoadItemArchiveID <= maxLoadItemArchiveID)
+                                .ToLookup(p => p.LoadItemArchiveID);
+
+                            foreach (LoadItemArchive loadItem in loadItems)
+                            {
+                                loadItem.Broadcast = loadBroadcastArchives[loadItem.ID].FirstOrDefault();
+                                loadItem.Pallet = loadPalletArchives[loadItem.ID].FirstOrDefault();
+                            }
                         }
 
-                        loadArchive.LoadItems = loadItems.OrderBy(l => l.Broadcast.Csn).ToList();
+                        // An item with no broadcast row (null Csn) sorts first instead of
+                        // throwing; LoadIndex orders any tie.
+                        loadArchive.LoadItems = loadItems
+                            .OrderBy(l => l.Broadcast?.Csn)
+                            .ThenBy(l => l.LoadIndex)
+                            .ToList();
                     }
                 }
                 return true;
@@ -226,8 +243,23 @@ namespace Mss.Views
             if (_currentIndex > -1)
             {
                 LoadArchive loadArchive = _loadArchives[_currentIndex];
-                ShipperReport report = new ShipperReport(loadArchive);
-                report.ShowPreview();
+                // A load with missing archive rows is listed now (LapShipping audit S12),
+                // but the report needs every item's broadcast and pallet.
+                try
+                {
+                    ShipperReport report = new ShipperReport(loadArchive);
+                    report.ShowPreview();
+                }
+                catch (Exception x)
+                {
+                    x.PublishSystemEvent("Print Shipper Report");
+                    MessageBox.Show(
+                        this,
+                        $"The shipper for Load {loadArchive.LoadNumber} can't be printed: its archive is incomplete. See System Events.",
+                        "Error!",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Error);
+                }
 //                 if (_useShipperReport)
 //                 {
 //                     ShipperReport report = new ShipperReport(loadArchive);
